@@ -250,7 +250,7 @@ export const Products: React.FC = () => {
       </div>
 
       {showForm && (
-        <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4" onClick={() => setShowForm(false)}>
+        <div className="fixed inset-0 bg-black/30 z-[60] flex items-center justify-center p-4" onClick={() => setShowForm(false)}>
           <form
             onSubmit={save}
             onClick={e => e.stopPropagation()}

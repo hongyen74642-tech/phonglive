@@ -13,6 +13,7 @@ import { StoreOverviewPage } from './pages/StoreOverview';
 import { LiveReportDetail } from './pages/LiveReportDetail';
 import { MenuPermissions } from './pages/MenuPermissions';
 import { Products } from './pages/Products';
+import { BDKol } from './pages/BDKol';
 
 const ProtectedLayout: React.FC = () => {
   const user = localStorage.getItem('currentUser');
@@ -23,7 +24,7 @@ const ProtectedLayout: React.FC = () => {
   return (
     <div className="flex bg-gray-50 min-h-screen">
       <Sidebar />
-      <main className="flex-1 ml-64">
+      <main className="flex-1 ml-64 min-w-0">
         <Outlet />
       </main>
     </div>
@@ -47,6 +48,7 @@ const App: React.FC = () => {
           <Route path="/cpqc" element={<CPQC />} />
           <Route path="/menu-permissions" element={<MenuPermissions />} />
           <Route path="/products" element={<Products />} />
+          <Route path="/bd-kol" element={<BDKol />} />
         </Route>
         <Route path="/salary-report" element={<SalaryReport />} />
       </Routes>

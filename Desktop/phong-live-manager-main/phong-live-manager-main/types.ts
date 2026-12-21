@@ -202,3 +202,33 @@ export interface MenuPermission {
   allowedRoles: UserRole[]; // Danh sách role được phép truy cập
   allowedDepartments?: string[]; // Danh sách phòng ban được phép truy cập (cho employee)
 }
+
+// --- Team BD: hợp tác KOL/KOC ---
+export type KolStatus = 'contacted' | 'sample_sent' | 'video_posted' | 'has_orders' | 'rejected';
+export type CollabType = 'video' | 'live' | 'video_live';
+
+export interface KolCollab {
+  id?: string;
+  staffName: string; // Nhân viên BD phụ trách
+  creatorId: string; // ID KOC/KOL (TikTok @id)
+  creatorName: string; // Tên KOC/KOL
+  creatorType?: 'KOL' | 'KOC';
+  contactMethod?: string; // Zalo / TikTok / Điện thoại / Email / Khác
+  contactInfo?: string; // SĐT, link, email...
+  storeId?: string; // Cửa hàng
+  productName?: string; // Sản phẩm
+  status: KolStatus;
+  needsNegotiation?: boolean; // Cần thương lượng
+  price?: number; // Giá đàm phán (booking)
+  commissionRate?: number; // Hoa hồng (%)
+  creatorRequests?: string; // Yêu cầu của KOC/KOL
+  collabType?: CollabType; // Hình thức hợp tác
+  contentLink?: string; // Link video / live
+  orders?: number; // Số đơn từ KOC/KOL
+  gmv?: number; // Doanh thu từ KOC/KOL
+  nextAction?: string; // Việc cần làm tiếp
+  nextActionDate?: string; // Hạn (YYYY-MM-DD)
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}

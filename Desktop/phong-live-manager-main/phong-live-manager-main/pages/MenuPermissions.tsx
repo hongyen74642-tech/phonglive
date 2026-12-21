@@ -14,6 +14,7 @@ const MENU_ITEMS = [
   { id: ReportType.PERSONNEL, label: 'Nhân sự (人事)' },
   { id: ReportType.CPQC, label: 'CPQC (成本管理)' },
   { id: 'products', label: 'Sản phẩm & Giá vốn (商品与成本)' },
+  { id: 'bd_kol', label: 'Team BD – KOL/KOC (BD达人合作)' },
   { id: ReportType.SALARY_REPORT, label: 'Báo Cáo Lương (工资报告)' },
 ];
 

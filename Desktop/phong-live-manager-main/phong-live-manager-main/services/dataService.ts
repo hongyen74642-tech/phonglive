@@ -1,4 +1,4 @@
-import { HostRevenue, VideoConfigItem, Store, AdShiftData, VideoMetric, LiveReport, Personnel, Partner, MenuPermission, Product } from '../types';
+import { HostRevenue, VideoConfigItem, Store, AdShiftData, VideoMetric, LiveReport, Personnel, Partner, MenuPermission, Product, KolCollab } from '../types';
 
 const FIREBASE_URL = 'https://phonglive-26d30-default-rtdb.asia-southeast1.firebasedatabase.app';
 
@@ -595,4 +595,42 @@ export const updateProduct = async (id: string, product: Partial<Product>) => {
 export const deleteProduct = async (id: string) => {
   const response = await fetch(`${FIREBASE_URL}/products/${id}.json`, { method: 'DELETE' });
   if (!response.ok) throw new Error('Không xóa được sản phẩm');
+};
+
+
+// --- TEAM BD: KOL/KOC collaborations ---
+
+export const fetchKolCollabs = async (): Promise<KolCollab[]> => {
+  const response = await fetch(`${FIREBASE_URL}/kol_collabs.json`);
+  if (!response.ok) throw new Error('Không tải được dữ liệu KOL/KOC');
+  const data = await response.json();
+  if (!data) return [];
+  return Object.keys(data).map(key => ({ ...data[key], id: key }));
+};
+
+export const createKolCollab = async (item: Omit<KolCollab, 'id'>) => {
+  const now = new Date().toISOString();
+  const response = await fetch(`${FIREBASE_URL}/kol_collabs.json`, {
+    method: 'POST',
+    body: JSON.stringify({ ...item, createdAt: now, updatedAt: now }),
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!response.ok) throw new Error('Không lưu được');
+  return await response.json();
+};
+
+export const updateKolCollab = async (id: string, item: Partial<KolCollab>) => {
+  const { id: _omit, ...rest } = item as KolCollab;
+  const response = await fetch(`${FIREBASE_URL}/kol_collabs/${id}.json`, {
+    method: 'PATCH',
+    body: JSON.stringify({ ...rest, updatedAt: new Date().toISOString() }),
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!response.ok) throw new Error('Không cập nhật được');
+  return await response.json();
+};
+
+export const deleteKolCollab = async (id: string) => {
+  const response = await fetch(`${FIREBASE_URL}/kol_collabs/${id}.json`, { method: 'DELETE' });
+  if (!response.ok) throw new Error('Không xóa được');
 };
