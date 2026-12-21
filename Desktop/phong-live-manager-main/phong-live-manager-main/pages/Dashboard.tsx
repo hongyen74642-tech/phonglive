@@ -1,32 +1,262 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { fetchLiveReports, fetchStores } from '../services/dataService';
-import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ComposedChart } from 'recharts';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  Legend,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { fetchLiveReports, fetchPersonnel, fetchStores } from '../services/dataService';
+import { LiveReport, Personnel, Store } from '../types';
 import { formatCurrency, matchNames } from '../utils/formatUtils';
-import { LiveReport, Store } from '../types';
-import { isPartner, getPartnerId, isAdmin, getCurrentUserId, getCurrentUserName, isRegularEmployee, isTrungKhong } from '../utils/permissionUtils';
+import {
+  getCurrentUserName,
+  getPartnerId,
+  isAdmin,
+  isPartner,
+  isRegularEmployee,
+  isTrungKhong,
+} from '../utils/permissionUtils';
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+type PeriodKey = 'today' | 'yesterday' | '7d' | '30d' | 'thisMonth' | 'lastMonth' | 'custom';
+
+const PERIODS: { key: PeriodKey; label: string }[] = [
+  { key: 'today', label: 'Hôm nay (今天)' },
+  { key: 'yesterday', label: 'Hôm qua (昨天)' },
+  { key: '7d', label: '7 ngày (7天)' },
+  { key: '30d', label: '30 ngày (30天)' },
+  { key: 'thisMonth', label: 'Tháng này (本月)' },
+  { key: 'lastMonth', label: 'Tháng trước (上月)' },
+  { key: 'custom', label: 'Tùy chọn (自定义)' },
+];
+
+// Local-date string (YYYY-MM-DD). toISOString() uses UTC and shifts the day before 7am in Vietnam.
+const ymd = (d: Date): string => {
+  const m = `${d.getMonth() + 1}`.padStart(2, '0');
+  const day = `${d.getDate()}`.padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+};
+const parseYmd = (s: string): Date => {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+};
+const addDays = (s: string, n: number): string => {
+  const d = parseYmd(s);
+  d.setDate(d.getDate() + n);
+  return ymd(d);
+};
+const daysBetween = (from: string, to: string): number =>
+  Math.round((parseYmd(to).getTime() - parseYmd(from).getTime()) / 86400000) + 1;
+
+const rangeFor = (key: PeriodKey, custom: { from: string; to: string }) => {
+  const today = ymd(new Date());
+  const now = new Date();
+  switch (key) {
+    case 'today':
+      return { from: today, to: today };
+    case 'yesterday': {
+      const y = addDays(today, -1);
+      return { from: y, to: y };
+    }
+    case '7d':
+      return { from: addDays(today, -6), to: today };
+    case '30d':
+      return { from: addDays(today, -29), to: today };
+    case 'thisMonth':
+      return { from: ymd(new Date(now.getFullYear(), now.getMonth(), 1)), to: today };
+    case 'lastMonth':
+      return {
+        from: ymd(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
+        to: ymd(new Date(now.getFullYear(), now.getMonth(), 0)),
+      };
+    default:
+      return custom;
+  }
+};
+
+const num = (v: unknown) => Number(v) || 0;
+
+// Live hours of one session: from start/end time, falling back to the "duration" text ("2h", "1h30", "90p").
+const sessionHours = (r: LiveReport): number => {
+  const toMin = (t?: string) => {
+    if (!t || !/^\d{1,2}:\d{2}/.test(t)) return null;
+    const [h, m] = t.split(':').map(Number);
+    return h * 60 + m;
+  };
+  const s = toMin(r.startTime);
+  const e = toMin(r.endTime);
+  if (s !== null && e !== null) {
+    let diff = e - s;
+    if (diff < 0) diff += 24 * 60;
+    if (diff > 0) return diff / 60;
+  }
+  const d = (r.duration || '').toString().toLowerCase().replace(/\s/g, '');
+  const h = d.match(/(\d+(?:[.,]\d+)?)h/);
+  const m = d.match(/(\d+)(?:p|m|phút)/);
+  const hm = d.match(/^(\d{1,2}):(\d{2})$/);
+  if (hm) return Number(hm[1]) + Number(hm[2]) / 60;
+  if (h || m) return (h ? Number(h[1].replace(',', '.')) : 0) + (m ? Number(m[1]) / 60 : 0);
+  return 0;
+};
+
+const shortMoney = (v: number): string => {
+  const a = Math.abs(v);
+  if (a >= 1e9) return `${(v / 1e9).toFixed(2).replace(/\.?0+$/, '')} tỷ`;
+  if (a >= 1e6) return `${(v / 1e6).toFixed(1).replace(/\.0$/, '')} tr`;
+  if (a >= 1e3) return `${Math.round(v / 1e3)}k`;
+  return `${Math.round(v)}`;
+};
+
+const pctChange = (cur: number, prev: number): number | null => {
+  if (!prev) return cur ? null : 0;
+  return ((cur - prev) / Math.abs(prev)) * 100;
+};
+
+const fmtDay = (s: string) => {
+  const d = parseYmd(s);
+  return `${`${d.getDate()}`.padStart(2, '0')}/${`${d.getMonth() + 1}`.padStart(2, '0')}`;
+};
+
+interface Agg {
+  gmv: number;
+  adCost: number;
+  orders: number;
+  views: number;
+  hours: number;
+  sessions: number;
+}
+const emptyAgg = (): Agg => ({ gmv: 0, adCost: 0, orders: 0, views: 0, hours: 0, sessions: 0 });
+const addTo = (a: Agg, r: LiveReport) => {
+  a.gmv += num(r.gmv);
+  a.adCost += num(r.adCost);
+  a.orders += num(r.orders);
+  a.views += num(r.totalViews);
+  a.hours += sessionHours(r);
+  a.sessions += 1;
+};
+const sumAgg = (rows: LiveReport[]): Agg => {
+  const a = emptyAgg();
+  rows.forEach(r => addTo(a, r));
+  return a;
+};
+const roiOf = (a: Agg) => (a.adCost > 0 ? a.gmv / a.adCost : 0);
+
+// ROI thresholds used for colours across the page.
+const ROI_LOSS = 1;
+const ROI_GOOD = 3;
+const roiColor = (roi: number, hasCost: boolean) => {
+  if (!hasCost) return 'text-gray-400';
+  if (roi < ROI_LOSS) return 'text-red-600';
+  if (roi < ROI_GOOD) return 'text-amber-600';
+  return 'text-emerald-600';
+};
+
+/* ------------------------------------------------------------------ */
+/* Small UI pieces                                                     */
+/* ------------------------------------------------------------------ */
+
+const Delta: React.FC<{ value: number | null; inverse?: boolean }> = ({ value, inverse }) => {
+  if (value === null) return <span className="text-xs text-gray-400">mới (新)</span>;
+  if (Math.abs(value) < 0.5) return <span className="text-xs text-gray-500">≈ kỳ trước</span>;
+  const up = value > 0;
+  const good = inverse ? !up : up;
+  return (
+    <span
+      className={`inline-flex items-center gap-0.5 text-xs font-semibold px-1.5 py-0.5 rounded ${
+        good ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+      }`}
+    >
+      {up ? '▲' : '▼'} {Math.abs(value).toFixed(Math.abs(value) >= 10 ? 0 : 1)}%
+    </span>
+  );
+};
+
+const KpiCard: React.FC<{
+  title: string;
+  value: string;
+  sub?: React.ReactNode;
+  delta: number | null;
+  inverse?: boolean;
+  spark: { v: number }[];
+  color: string;
+  valueClass?: string;
+}> = ({ title, value, sub, delta, inverse, spark, color, valueClass }) => (
+  <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 flex flex-col">
+    <div className="flex items-start justify-between gap-2">
+      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{title}</p>
+      <Delta value={delta} inverse={inverse} />
+    </div>
+    <p className={`text-2xl lg:text-[28px] font-bold mt-2 leading-tight ${valueClass || 'text-gray-900'}`}>{value}</p>
+    {sub && <div className="text-xs text-gray-500 mt-1">{sub}</div>}
+    <div className="h-10 mt-2 -mx-1">
+      {spark.length > 1 && (
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart data={spark} margin={{ top: 2, right: 0, bottom: 0, left: 0 }}>
+            <defs>
+              <linearGradient id={`g-${color.replace('#', '')}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={color} stopOpacity={0.3} />
+                <stop offset="100%" stopColor={color} stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <Area
+              type="monotone"
+              dataKey="v"
+              stroke={color}
+              strokeWidth={2}
+              fill={`url(#g-${color.replace('#', '')})`}
+              isAnimationActive={false}
+            />
+          </AreaChart>
+        </ResponsiveContainer>
+      )}
+    </div>
+  </div>
+);
+
+const Bar100: React.FC<{ pct: number; marker?: number; color: string }> = ({ pct, marker, color }) => (
+  <div className="relative h-2.5 bg-gray-100 rounded-full overflow-visible">
+    <div className={`h-full rounded-full ${color}`} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+    {marker !== undefined && (
+      <div
+        className="absolute -top-1 h-[18px] w-0.5 bg-gray-700"
+        style={{ left: `${Math.min(100, Math.max(0, marker))}%` }}
+        title="Tiến độ cần đạt hôm nay"
+      />
+    )}
+  </div>
+);
+
+const paceColor = (ratio: number) =>
+  ratio >= 1 ? 'bg-emerald-500' : ratio >= 0.85 ? 'bg-amber-400' : 'bg-red-500';
+const paceText = (ratio: number) =>
+  ratio >= 1 ? 'text-emerald-700' : ratio >= 0.85 ? 'text-amber-700' : 'text-red-700';
+
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
 export const Dashboard: React.FC = () => {
-  const [selectedStore, setSelectedStore] = useState<string>('all');
   const [stores, setStores] = useState<Store[]>([]);
   const [reports, setReports] = useState<LiveReport[]>([]);
-  const [dateFrom, setDateFrom] = useState<string>(() => {
-    const date = new Date();
-    date.setDate(date.getDate() - 30); // 30 ngày trước
-    return date.toISOString().split('T')[0];
-  });
-  const [dateTo, setDateTo] = useState<string>(() => {
-    return new Date().toISOString().split('T')[0];
-  });
-  // Date filter for GMV chart
-  const [chartDateFrom, setChartDateFrom] = useState<string>(() => {
-    const date = new Date();
-    date.setDate(date.getDate() - 30);
-    return date.toISOString().split('T')[0];
-  });
-  const [chartDateTo, setChartDateTo] = useState<string>(() => {
-    return new Date().toISOString().split('T')[0];
-  });
+  const [personnel, setPersonnel] = useState<Personnel[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
+
+  const [period, setPeriod] = useState<PeriodKey>('thisMonth');
+  const [custom, setCustom] = useState(() => ({ from: addDays(ymd(new Date()), -29), to: ymd(new Date()) }));
+  const [selectedStore, setSelectedStore] = useState<string>('all');
+  const [showAllStores, setShowAllStores] = useState(false);
+  const [showAllHosts, setShowAllHosts] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -35,41 +265,37 @@ export const Dashboard: React.FC = () => {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [storeData, reportData] = await Promise.all([
+      const [storeData, reportData, personnelData] = await Promise.all([
         fetchStores(),
-        fetchLiveReports()
+        fetchLiveReports(),
+        fetchPersonnel().catch(() => [] as Personnel[]),
       ]);
-      
-      // Nếu là nhân viên có department "Đối tác", chỉ hiển thị stores được gán cho họ
+
       let filteredStores = storeData;
       let filteredReports = reportData;
-      
+      let filteredPersonnel = personnelData;
+
+      // Same visibility rules as before: partners see their stores, regular employees see their own sessions.
       if (isPartner() && !isAdmin()) {
         const partnerId = getPartnerId();
         if (partnerId) {
           filteredStores = storeData.filter(s => s.partnerId === partnerId);
-          const allowedStoreIds = filteredStores.map(s => s.id);
-          filteredReports = reportData.filter(r => allowedStoreIds.includes(r.channelId));
+          const allowed = filteredStores.map(s => s.id);
+          filteredReports = reportData.filter(r => allowed.includes(r.channelId));
+          filteredPersonnel = [];
         }
-      } else if (isRegularEmployee()) {
-        // Nếu là TRỢ LIVE 中控 thì xem tất cả data được cấp quyền, không filter theo hostName
-        if (isTrungKhong()) {
-          // TRỢ LIVE 中控 xem tất cả data (không filter theo hostName)
-          // Data đã được filter theo menu permissions và department/store permissions
-        } else {
-          // Nhân viên thường chỉ thấy data của chính mình (dựa trên hostName)
-          const currentUserName = getCurrentUserName();
-          if (currentUserName) {
-            filteredReports = reportData.filter(r => {
-              // Sử dụng matchNames để xử lý khoảng trắng và ký tự đặc biệt
-              return matchNames(r.hostName, currentUserName);
-            });
-          }
+      } else if (isRegularEmployee() && !isTrungKhong()) {
+        const me = getCurrentUserName();
+        if (me) {
+          filteredReports = reportData.filter(r => matchNames(r.hostName, me));
+          filteredPersonnel = personnelData.filter(p => matchNames(p.fullName, me));
         }
       }
-      
-      setStores(filteredStores);
-      setReports(filteredReports);
+
+      setStores(filteredStores.filter(s => s.id !== 'all'));
+      setReports(filteredReports.filter(r => r && r.date));
+      setPersonnel(filteredPersonnel);
+      setLoadedAt(new Date());
     } catch (error) {
       console.error('Error loading data:', error);
     } finally {
@@ -77,118 +303,178 @@ export const Dashboard: React.FC = () => {
     }
   };
 
-  // Filter reports by store and date range
-  const filteredReports = useMemo(() => {
-    return reports.filter(report => {
-      const matchStore = selectedStore === 'all' || report.channelId === selectedStore;
-      const reportDate = new Date(report.date);
-      const fromDate = new Date(dateFrom);
-      const toDate = new Date(dateTo);
-      toDate.setHours(23, 59, 59, 999);
-      const matchDate = reportDate >= fromDate && reportDate <= toDate;
-      return matchStore && matchDate;
+  const range = useMemo(() => rangeFor(period, custom), [period, custom]);
+  // Comparison period: same days of the previous month for month views, otherwise the period just before.
+  const prevRange = useMemo(() => {
+    if (period === 'thisMonth' || period === 'lastMonth') {
+      const start = parseYmd(range.from);
+      const prevStart = new Date(start.getFullYear(), start.getMonth() - 1, 1);
+      const prevEndOfMonth = new Date(start.getFullYear(), start.getMonth(), 0);
+      const dayCount = period === 'lastMonth' ? prevEndOfMonth.getDate() : parseYmd(range.to).getDate();
+      const prevEnd = new Date(prevStart.getFullYear(), prevStart.getMonth(), Math.min(dayCount, prevEndOfMonth.getDate()));
+      return { from: ymd(prevStart), to: ymd(prevEnd) };
+    }
+    const len = daysBetween(range.from, range.to);
+    return { from: addDays(range.from, -len), to: addDays(range.from, -1) };
+  }, [range, period]);
+
+  const storeName = useMemo(() => {
+    const m: Record<string, string> = {};
+    stores.forEach(s => (m[s.id] = s.name));
+    return (id: string) => m[id] || id || 'Không rõ';
+  }, [stores]);
+
+  const byStore = useMemo(
+    () => reports.filter(r => selectedStore === 'all' || r.channelId === selectedStore),
+    [reports, selectedStore]
+  );
+  const inRange = (r: LiveReport, rg: { from: string; to: string }) => r.date >= rg.from && r.date <= rg.to;
+  const cur = useMemo(() => byStore.filter(r => inRange(r, range)), [byStore, range]);
+  const prev = useMemo(() => byStore.filter(r => inRange(r, prevRange)), [byStore, prevRange]);
+
+  const curAgg = useMemo(() => sumAgg(cur), [cur]);
+  const prevAgg = useMemo(() => sumAgg(prev), [prev]);
+
+  // Daily series for the selected period (every day present, even with no sessions).
+  const daily = useMemo(() => {
+    const map: Record<string, Agg> = {};
+    const len = Math.min(daysBetween(range.from, range.to), 400);
+    for (let i = 0; i < len; i++) map[addDays(range.from, i)] = emptyAgg();
+    cur.forEach(r => map[r.date] && addTo(map[r.date], r));
+    return Object.entries(map).map(([date, a]) => ({
+      date,
+      gmv: a.gmv,
+      adCost: a.adCost,
+      orders: a.orders,
+      roi: a.adCost > 0 ? Number((a.gmv / a.adCost).toFixed(2)) : null,
+    }));
+  }, [cur, range]);
+
+  // For "today"/"yesterday" a one-point sparkline is useless: show the last 14 days instead.
+  const sparkSource = useMemo(() => {
+    if (daily.length > 1) return daily;
+    const from = addDays(range.to, -13);
+    const map: Record<string, Agg> = {};
+    for (let i = 0; i < 14; i++) map[addDays(from, i)] = emptyAgg();
+    byStore.forEach(r => map[r.date] && addTo(map[r.date], r));
+    return Object.entries(map).map(([date, a]) => ({
+      date,
+      gmv: a.gmv,
+      adCost: a.adCost,
+      orders: a.orders,
+      roi: a.adCost > 0 ? a.gmv / a.adCost : null,
+    }));
+  }, [daily, byStore, range]);
+
+  // ---- Stores table ----
+  const storeRows = useMemo(() => {
+    const curM: Record<string, Agg> = {};
+    const prevM: Record<string, Agg> = {};
+    const lastDay: Record<string, string> = {};
+    cur.forEach(r => addTo((curM[r.channelId] ||= emptyAgg()), r));
+    prev.forEach(r => addTo((prevM[r.channelId] ||= emptyAgg()), r));
+    byStore.forEach(r => {
+      if (!lastDay[r.channelId] || r.date > lastDay[r.channelId]) lastDay[r.channelId] = r.date;
     });
-  }, [reports, selectedStore, dateFrom, dateTo]);
-
-  // Calculate totals
-  const totals = useMemo(() => {
-    const totalGMV = filteredReports.reduce((sum, r) => sum + (Number(r.gmv) || 0), 0);
-    const totalAdCost = filteredReports.reduce((sum, r) => sum + (Number(r.adCost) || 0), 0);
-    const totalOrders = filteredReports.reduce((sum, r) => sum + (Number(r.orders) || 0), 0);
-    const totalViews = filteredReports.reduce((sum, r) => sum + (Number(r.totalViews) || 0), 0);
-    const roi = totalAdCost > 0 ? totalGMV / totalAdCost : 0;
-    return { totalGMV, totalAdCost, totalOrders, totalViews, roi };
-  }, [filteredReports]);
-
-  // Chart data by date (for GMV chart with separate date filter)
-  const gmvChartData = useMemo(() => {
-    // Filter reports by chart date range
-    const chartFilteredReports = reports.filter(report => {
-      const matchStore = selectedStore === 'all' || report.channelId === selectedStore;
-      const reportDate = new Date(report.date);
-      const fromDate = new Date(chartDateFrom);
-      const toDate = new Date(chartDateTo);
-      toDate.setHours(23, 59, 59, 999);
-      const matchDate = reportDate >= fromDate && reportDate <= toDate;
-      return matchStore && matchDate;
-    });
-
-    const map: Record<string, { date: string; gmv: number; adCost: number }> = {};
-    
-    chartFilteredReports.forEach(report => {
-      if (!map[report.date]) {
-        map[report.date] = { 
-          date: report.date, 
-          gmv: 0, 
-          adCost: 0
+    const ids = new Set([...Object.keys(curM), ...Object.keys(prevM)]);
+    return [...ids]
+      .map(id => {
+        const a = curM[id] || emptyAgg();
+        const p = prevM[id] || emptyAgg();
+        return {
+          id,
+          name: storeName(id),
+          ...a,
+          roi: roiOf(a),
+          delta: pctChange(a.gmv, p.gmv),
+          prevGmv: p.gmv,
+          lastDay: lastDay[id],
         };
-      }
-      map[report.date].gmv += Number(report.gmv) || 0;
-      map[report.date].adCost += Number(report.adCost) || 0;
-    });
-    
-    return Object.values(map).sort((a, b) => a.date.localeCompare(b.date));
-  }, [reports, selectedStore, chartDateFrom, chartDateTo]);
+      })
+      .sort((x, y) => y.gmv - x.gmv);
+  }, [cur, prev, byStore, storeName]);
 
-  // Chart data by date (for other charts)
-  const chartData = useMemo(() => {
-    const map: Record<string, { date: string; gmv: number; adCost: number; profit: number; orders: number }> = {};
-    
-    filteredReports.forEach(report => {
-      if (!map[report.date]) {
-        map[report.date] = { 
-          date: report.date, 
-          gmv: 0, 
-          adCost: 0, 
-          profit: 0,
-          orders: 0
+  // ---- Monthly KPI (month of the period's end date) ----
+  const kpi = useMemo(() => {
+    const monthKey = range.to.slice(0, 7);
+    const monthStart = `${monthKey}-01`;
+    const end = parseYmd(range.to);
+    const daysInMonth = new Date(end.getFullYear(), end.getMonth() + 1, 0).getDate();
+    const today = ymd(new Date());
+    const asOf = range.to > today ? today : range.to;
+    const elapsed = asOf < monthStart ? 0 : parseYmd(asOf).getDate();
+    const expectedPct = (elapsed / daysInMonth) * 100;
+
+    const monthRows = byStore.filter(r => r.date >= monthStart && r.date <= asOf);
+
+    const hosts = personnel
+      .map(p => {
+        const target = num(p.monthlyKPI?.[monthKey]) || num(p.monthlyKPITarget);
+        const rows = monthRows.filter(r => matchNames(r.hostName, p.fullName));
+        const a = sumAgg(rows);
+        return { id: p.id || p.fullName, name: p.fullName, position: p.position, target, ...a, roi: roiOf(a) };
+      })
+      .filter(h => h.target > 0);
+
+    const target = hosts.reduce((s, h) => s + h.target, 0);
+    const actual = hosts.reduce((s, h) => s + h.gmv, 0);
+    const pct = target > 0 ? (actual / target) * 100 : 0;
+    const forecast = elapsed > 0 ? (actual / elapsed) * daysInMonth : 0;
+    const ratio = expectedPct > 0 ? pct / expectedPct : 0;
+    return { monthKey, daysInMonth, elapsed, expectedPct, hosts, target, actual, pct, forecast, ratio };
+  }, [personnel, byStore, range]);
+
+  // ---- Hosts table (period figures + month KPI progress) ----
+  const hostRows = useMemo(() => {
+    const m: Record<string, { name: string } & Agg> = {};
+    cur.forEach(r => {
+      const name = (r.hostName || 'Không rõ').trim();
+      const key = name.toLowerCase().replace(/\s+/g, ' ');
+      if (!m[key]) m[key] = { name, ...emptyAgg() };
+      addTo(m[key], r);
+    });
+    return Object.values(m)
+      .map(h => {
+        const k = kpi.hosts.find(x => matchNames(x.name, h.name));
+        return {
+          ...h,
+          roi: roiOf(h),
+          perHour: h.hours > 0 ? h.gmv / h.hours : 0,
+          kpiPct: k && k.target > 0 ? (k.gmv / k.target) * 100 : null,
         };
-      }
-      map[report.date].gmv += Number(report.gmv) || 0;
-      map[report.date].adCost += Number(report.adCost) || 0;
-      map[report.date].profit += (Number(report.gmv) || 0) - (Number(report.adCost) || 0);
-      map[report.date].orders += Number(report.orders) || 0;
-    });
-    
-    return Object.values(map).sort((a, b) => a.date.localeCompare(b.date));
-  }, [filteredReports]);
+      })
+      .sort((a, b) => b.gmv - a.gmv);
+  }, [cur, kpi.hosts]);
 
-  // Chart data by store (if all stores selected)
-  const storeChartData = useMemo(() => {
-    if (selectedStore !== 'all') return [];
-    
-    const map: Record<string, { storeName: string; gmv: number; adCost: number; roi: number }> = {};
-    
-    filteredReports.forEach(report => {
-      const store = stores.find(s => s.id === report.channelId);
-      const storeName = store?.name || 'Unknown';
-      
-      if (!map[report.channelId]) {
-        map[report.channelId] = { 
-          storeName, 
-          gmv: 0, 
-          adCost: 0,
-          roi: 0
-        };
-      }
-      map[report.channelId].gmv += Number(report.gmv) || 0;
-      map[report.channelId].adCost += Number(report.adCost) || 0;
+  // ---- Alerts ----
+  const alerts = useMemo(() => {
+    const list: { level: 'red' | 'amber'; text: string }[] = [];
+    const today = ymd(new Date());
+    storeRows.forEach(s => {
+      if (s.adCost > 0 && s.roi < ROI_LOSS)
+        list.push({
+          level: 'red',
+          text: `${s.name}: ROI ${s.roi.toFixed(2)} – chi QC ${shortMoney(s.adCost)} nhưng GMV chỉ ${shortMoney(s.gmv)}`,
+        });
+      if (s.prevGmv > 0 && s.delta !== null && s.delta <= -30)
+        list.push({ level: 'amber', text: `${s.name}: GMV giảm ${Math.abs(s.delta).toFixed(0)}% so với kỳ trước` });
+      if (range.to >= today && s.lastDay && daysBetween(s.lastDay, today) - 1 >= 2)
+        list.push({ level: 'amber', text: `${s.name}: ${daysBetween(s.lastDay, today) - 1} ngày chưa có báo cáo live` });
     });
-    
-    // Calculate ROI for each store
-    Object.keys(map).forEach(storeId => {
-      const data = map[storeId];
-      data.roi = data.adCost > 0 ? data.gmv / data.adCost : 0;
-    });
-    
-    return Object.values(map).sort((a, b) => b.gmv - a.gmv);
-  }, [filteredReports, stores, selectedStore]);
+    if (kpi.target > 0 && kpi.elapsed > 0) {
+      kpi.hosts.forEach(h => {
+        const r = h.gmv / h.target / (kpi.expectedPct / 100);
+        if (r < 0.7)
+          list.push({
+            level: 'amber',
+            text: `${h.name}: đạt ${((h.gmv / h.target) * 100).toFixed(0)}% KPI tháng (cần ~${kpi.expectedPct.toFixed(0)}%)`,
+          });
+      });
+    }
+    return list.sort((a, b) => (a.level === b.level ? 0 : a.level === 'red' ? -1 : 1));
+  }, [storeRows, kpi, range]);
 
-
-  const formatDate = (dateStr: string) => {
-    const date = new Date(dateStr);
-    return date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
-  };
+  /* ---------------------------------------------------------------- */
 
   if (isLoading) {
     return (
@@ -198,169 +484,400 @@ export const Dashboard: React.FC = () => {
     );
   }
 
+  const curRoi = roiOf(curAgg);
+  const prevRoi = roiOf(prevAgg);
+  const costRatio = curAgg.gmv > 0 ? (curAgg.adCost / curAgg.gmv) * 100 : 0;
+  const aov = curAgg.orders > 0 ? curAgg.gmv / curAgg.orders : 0;
+  const rangeLabel =
+    range.from === range.to ? fmtDay(range.from) : `${fmtDay(range.from)} – ${fmtDay(range.to)}/${range.to.slice(0, 4)}`;
+  const prevLabel =
+    prevRange.from === prevRange.to ? fmtDay(prevRange.from) : `${fmtDay(prevRange.from)} – ${fmtDay(prevRange.to)}`;
+
+  const visibleStores = showAllStores ? storeRows : storeRows.slice(0, 8);
+  const visibleHosts = showAllHosts ? hostRows : hostRows.slice(0, 8);
+
   return (
-    <div className="p-6 bg-gray-50 min-h-screen font-sans space-y-6">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <h2 className="text-2xl font-bold text-gray-800 uppercase">Dashboard - Số Liệu Quan Trọng (仪表板 - 重要数据)</h2>
-        <div className="flex gap-2 flex-wrap items-center">
+    <div className="p-4 md:p-6 bg-gray-50 min-h-screen font-sans space-y-5">
+      {/* ===== Header ===== */}
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-bold text-gray-900">Tổng quan kinh doanh (经营总览)</h2>
+          <p className="text-sm text-gray-500 mt-0.5">
+            Kỳ xem: <span className="font-semibold text-gray-700">{rangeLabel}</span> · so với kỳ trước {prevLabel}
+            {loadedAt && (
+              <>
+                {' '}
+                · cập nhật {loadedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+              </>
+            )}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <select
-            className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-brand-navy bg-white shadow-sm"
+            className="border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white shadow-sm focus:outline-none focus:border-brand-navy"
             value={selectedStore}
-            onChange={(e) => setSelectedStore(e.target.value)}
+            onChange={e => setSelectedStore(e.target.value)}
           >
             <option value="all">Tất cả cửa hàng (所有店铺)</option>
-            {stores.filter(s => s.id !== 'all').map(store => (
-              <option key={store.id} value={store.id}>{store.name}</option>
+            {stores.map(s => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
             ))}
           </select>
-          <input
-            type="date"
-            className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-brand-navy bg-white shadow-sm"
-            value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
-          />
-          <span className="text-gray-600">đến (至)</span>
-          <input
-            type="date"
-            className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-brand-navy bg-white shadow-sm"
-            value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
-          />
+          <button
+            onClick={loadData}
+            className="border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white shadow-sm hover:bg-gray-100"
+            title="Tải lại dữ liệu"
+          >
+            ⟳ Làm mới
+          </button>
         </div>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-        <div className="bg-white p-4 rounded shadow-sm border-l-4 border-blue-500">
-          <p className="text-xs text-gray-500 uppercase font-bold">Tổng GMV (总GMV)</p>
-          <p className="text-xl font-bold text-gray-800 mt-1">{formatCurrency(totals.totalGMV)}</p>
-        </div>
-        <div className="bg-white p-4 rounded shadow-sm border-l-4 border-red-500">
-          <p className="text-xs text-gray-500 uppercase font-bold">Tổng Chi Phí QC (总广告费)</p>
-          <p className="text-xl font-bold text-red-600 mt-1">{formatCurrency(totals.totalAdCost)}</p>
-        </div>
-        <div className="bg-white p-4 rounded shadow-sm border-l-4 border-green-500">
-          <p className="text-xs text-gray-500 uppercase font-bold">ROI (投资回报率)</p>
-          <p className="text-xl font-bold text-green-600 mt-1">{totals.roi.toFixed(2)}</p>
-          <p className="text-xs text-gray-400 mt-1">= GMV / CPQC</p>
-        </div>
-        <div className="bg-white p-4 rounded shadow-sm border-l-4 border-purple-500">
-          <p className="text-xs text-gray-500 uppercase font-bold">Tổng Đơn Hàng (总订单)</p>
-          <p className="text-xl font-bold text-purple-600 mt-1">{totals.totalOrders.toLocaleString()}</p>
-        </div>
-        <div className="bg-white p-4 rounded shadow-sm border-l-4 border-orange-500">
-          <p className="text-xs text-gray-500 uppercase font-bold">Tổng Lượt Xem (总浏览量)</p>
-          <p className="text-xl font-bold text-orange-600 mt-1">{totals.totalViews.toLocaleString()}</p>
-        </div>
-      </div>
-
-      {/* GMV Chart by Date */}
-      <div className="bg-white p-4 rounded shadow-sm border border-gray-200">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-4">
-          <h3 className="text-lg font-bold text-gray-800">Biểu Đồ GMV Theo Thời Gian (GMV时间图表)</h3>
-          <div className="flex gap-2 items-center flex-wrap">
-            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Từ ngày (从日期):</label>
+      <div className="flex flex-wrap items-center gap-2">
+        {PERIODS.map(p => (
+          <button
+            key={p.key}
+            onClick={() => setPeriod(p.key)}
+            className={`px-3 py-1.5 rounded-full text-sm font-medium border transition-colors ${
+              period === p.key
+                ? 'bg-brand-navy text-white border-brand-navy'
+                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+            }`}
+          >
+            {p.label}
+          </button>
+        ))}
+        {period === 'custom' && (
+          <div className="flex items-center gap-2 ml-1">
             <input
               type="date"
-              value={chartDateFrom}
-              onChange={(e) => setChartDateFrom(e.target.value)}
-              className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-brand-navy bg-white shadow-sm"
+              value={custom.from}
+              onChange={e => setCustom(c => ({ ...c, from: e.target.value }))}
+              className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white"
             />
-            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">Đến ngày (至日期):</label>
+            <span className="text-gray-500 text-sm">→</span>
             <input
               type="date"
-              value={chartDateTo}
-              onChange={(e) => setChartDateTo(e.target.value)}
-              className="border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-brand-navy bg-white shadow-sm"
+              value={custom.to}
+              onChange={e => setCustom(c => ({ ...c, to: e.target.value }))}
+              className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white"
             />
           </div>
-        </div>
-        <ResponsiveContainer width="100%" height={400}>
-          <LineChart data={gmvChartData}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis 
-              dataKey="date" 
-              tickFormatter={formatDate}
-              angle={-45}
-              textAnchor="end"
-              height={80}
-            />
-            <YAxis />
-            <Tooltip 
-              formatter={(value: number) => formatCurrency(value)}
-              labelFormatter={(label) => `Ngày: ${formatDate(label)}`}
-            />
-            <Legend />
-            <Line 
-              type="monotone" 
-              dataKey="gmv" 
-              name="Doanh số (GMV) (销售额)" 
-              stroke="#10b981" 
-              strokeWidth={3}
-              dot={{ fill: '#10b981', r: 4 }}
-              activeDot={{ r: 6 }}
-            />
-            <Line 
-              type="monotone" 
-              dataKey="adCost" 
-              name="Chi phí QC (广告费)" 
-              stroke="#ef4444" 
-              strokeWidth={3}
-              dot={{ fill: '#ef4444', r: 4 }}
-              activeDot={{ r: 6 }}
-            />
-          </LineChart>
-        </ResponsiveContainer>
+        )}
       </div>
 
-      {/* GMV Chart by Store (if all stores selected) */}
-      {selectedStore === 'all' && storeChartData.length > 0 && (
-        <div className="bg-white p-4 rounded shadow-sm border border-gray-200">
-          <h3 className="text-lg font-bold text-gray-800 mb-4">GMV Theo Cửa Hàng (按店铺GMV)</h3>
-          <ResponsiveContainer width="100%" height={400}>
-            <BarChart data={storeChartData}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis 
-                dataKey="storeName" 
-                angle={-45}
-                textAnchor="end"
-                height={100}
+      {/* ===== KPI cards ===== */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <KpiCard
+          title="Doanh số GMV (销售额)"
+          value={`${shortMoney(curAgg.gmv)} ₫`}
+          sub={<>{formatCurrency(curAgg.gmv)} · kỳ trước {shortMoney(prevAgg.gmv)}</>}
+          delta={pctChange(curAgg.gmv, prevAgg.gmv)}
+          spark={sparkSource.map(d => ({ v: d.gmv }))}
+          color="#2563eb"
+        />
+        <KpiCard
+          title="Chi phí QC (广告费)"
+          value={`${shortMoney(curAgg.adCost)} ₫`}
+          sub={
+            <>
+              {formatCurrency(curAgg.adCost)} · chiếm <b className={costRatio > 33 ? 'text-red-600' : 'text-gray-700'}>{costRatio.toFixed(1)}%</b> GMV
+            </>
+          }
+          delta={pctChange(curAgg.adCost, prevAgg.adCost)}
+          inverse
+          spark={sparkSource.map(d => ({ v: d.adCost }))}
+          color="#ef4444"
+        />
+        <KpiCard
+          title="ROI (投资回报率)"
+          value={curAgg.adCost > 0 ? curRoi.toFixed(2) : '—'}
+          valueClass={roiColor(curRoi, curAgg.adCost > 0)}
+          sub={<>1đ quảng cáo thu về {curAgg.adCost > 0 ? curRoi.toFixed(1) : '—'}đ GMV</>}
+          delta={prevRoi > 0 ? pctChange(curRoi, prevRoi) : null}
+          spark={sparkSource.map(d => ({ v: d.roi || 0 }))}
+          color="#10b981"
+        />
+        <KpiCard
+          title="Đơn hàng (订单)"
+          value={curAgg.orders.toLocaleString('vi-VN')}
+          sub={
+            <>
+              Giá trị TB/đơn: {formatCurrency(aov)} · {curAgg.sessions} phiên live · {Math.round(curAgg.hours)} giờ
+            </>
+          }
+          delta={pctChange(curAgg.orders, prevAgg.orders)}
+          spark={sparkSource.map(d => ({ v: d.orders }))}
+          color="#8b5cf6"
+        />
+      </div>
+
+      {/* ===== KPI progress + Alerts ===== */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+        <div className="xl:col-span-2 bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-base font-bold text-gray-800">
+              Tiến độ KPI tháng {kpi.monthKey.slice(5)}/{kpi.monthKey.slice(0, 4)} (月度KPI进度)
+            </h3>
+            {kpi.target > 0 && (
+              <span className="text-xs text-gray-500">
+                Ngày {kpi.elapsed}/{kpi.daysInMonth} · cần đạt ~{kpi.expectedPct.toFixed(0)}%
+              </span>
+            )}
+          </div>
+
+          {kpi.target > 0 ? (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
+                <div>
+                  <p className="text-xs text-gray-500">Đã đạt (已完成)</p>
+                  <p className="text-xl font-bold text-gray-900">{shortMoney(kpi.actual)} ₫</p>
+                  <p className={`text-sm font-semibold ${paceText(kpi.ratio)}`}>{kpi.pct.toFixed(1)}% mục tiêu</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Mục tiêu (目标)</p>
+                  <p className="text-xl font-bold text-gray-900">{shortMoney(kpi.target)} ₫</p>
+                  <p className="text-sm text-gray-500">
+                    {kpi.actual >= kpi.target
+                      ? 'Đã vượt mục tiêu'
+                      : `Còn thiếu ${shortMoney(kpi.target - kpi.actual)} ₫`}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500">Dự báo cuối tháng (月底预测)</p>
+                  <p className={`text-xl font-bold ${kpi.forecast >= kpi.target ? 'text-emerald-600' : 'text-red-600'}`}>
+                    {shortMoney(kpi.forecast)} ₫
+                  </p>
+                  <p className="text-sm text-gray-500">
+                    ≈ {kpi.target > 0 ? ((kpi.forecast / kpi.target) * 100).toFixed(0) : 0}% mục tiêu nếu giữ nhịp hiện tại
+                  </p>
+                </div>
+              </div>
+              <div className="mt-4">
+                <Bar100 pct={kpi.pct} marker={kpi.expectedPct} color={paceColor(kpi.ratio)} />
+              </div>
+
+              <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">
+                {[...kpi.hosts]
+                  .sort((a, b) => b.gmv / b.target - a.gmv / a.target)
+                  .map(h => {
+                    const pct = (h.gmv / h.target) * 100;
+                    const r = kpi.expectedPct > 0 ? pct / kpi.expectedPct : 0;
+                    return (
+                      <div key={h.id}>
+                        <div className="flex justify-between text-sm">
+                          <span className="font-medium text-gray-800 truncate pr-2">{h.name}</span>
+                          <span className={`font-semibold ${paceText(r)}`}>
+                            {pct.toFixed(0)}%{' '}
+                            <span className="text-gray-400 font-normal">
+                              ({shortMoney(h.gmv)}/{shortMoney(h.target)})
+                            </span>
+                          </span>
+                        </div>
+                        <div className="mt-1">
+                          <Bar100 pct={pct} marker={kpi.expectedPct} color={paceColor(r)} />
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-gray-500 mt-4">
+              Chưa có mục tiêu KPI cho tháng này. Vào mục Nhân sự (人事) để giao KPI tháng cho từng người.
+            </p>
+          )}
+        </div>
+
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          <h3 className="text-base font-bold text-gray-800">
+            Cần chú ý (需要关注){' '}
+            {alerts.length > 0 && (
+              <span className="ml-1 text-xs font-semibold bg-red-100 text-red-700 px-2 py-0.5 rounded-full">
+                {alerts.length}
+              </span>
+            )}
+          </h3>
+          {alerts.length === 0 ? (
+            <div className="mt-4 text-sm text-emerald-700 bg-emerald-50 rounded-lg p-3">
+              ✓ Không có điểm bất thường trong kỳ này.
+            </div>
+          ) : (
+            <ul className="mt-3 space-y-2 max-h-[340px] overflow-y-auto pr-1">
+              {alerts.map((a, i) => (
+                <li
+                  key={i}
+                  className={`text-sm rounded-lg px-3 py-2 border-l-4 ${
+                    a.level === 'red' ? 'bg-red-50 border-red-500 text-red-800' : 'bg-amber-50 border-amber-400 text-amber-900'
+                  }`}
+                >
+                  {a.text}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      {/* ===== Trend chart ===== */}
+      {daily.length > 1 && (
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          <h3 className="text-base font-bold text-gray-800 mb-3">Diễn biến theo ngày (每日趋势)</h3>
+          <ResponsiveContainer width="100%" height={320}>
+            <ComposedChart data={daily} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
+              <XAxis dataKey="date" tickFormatter={fmtDay} tick={{ fontSize: 12 }} minTickGap={16} />
+              <YAxis yAxisId="money" tickFormatter={shortMoney} tick={{ fontSize: 12 }} width={56} />
+              <YAxis
+                yAxisId="roi"
+                orientation="right"
+                tick={{ fontSize: 12 }}
+                width={36}
+                allowDecimals={false}
               />
-              <YAxis />
-              <Tooltip formatter={(value: number) => formatCurrency(value)} />
-              <Legend />
-              <Bar dataKey="gmv" name="GMV" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="adCost" name="Chi phí QC (广告费)" fill="#ef4444" radius={[4, 4, 0, 0]} />
-            </BarChart>
+              <Tooltip
+                labelFormatter={l => `Ngày ${fmtDay(String(l))}`}
+                formatter={(v: number, name: string) => (name.startsWith('ROI') ? [v, name] : [formatCurrency(v), name])}
+              />
+              <Legend wrapperStyle={{ fontSize: 13 }} />
+              <Bar yAxisId="money" dataKey="gmv" name="GMV (销售额)" fill="#3b82f6" radius={[3, 3, 0, 0]} />
+              <Bar yAxisId="money" dataKey="adCost" name="Chi phí QC (广告费)" fill="#fca5a5" radius={[3, 3, 0, 0]} />
+              <Line
+                yAxisId="roi"
+                type="monotone"
+                dataKey="roi"
+                name="ROI"
+                stroke="#059669"
+                strokeWidth={2.5}
+                dot={false}
+                connectNulls
+              />
+            </ComposedChart>
           </ResponsiveContainer>
         </div>
       )}
 
-      {/* Orders Chart */}
-      <div className="bg-white p-4 rounded shadow-sm border border-gray-200">
-        <h3 className="text-lg font-bold text-gray-800 mb-4">Biểu Đồ Đơn Hàng Theo Thời Gian (订单时间图表)</h3>
-        <ResponsiveContainer width="100%" height={300}>
-          <LineChart data={chartData}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis 
-              dataKey="date" 
-              tickFormatter={formatDate}
-              angle={-45}
-              textAnchor="end"
-              height={80}
-            />
-            <YAxis />
-            <Tooltip 
-              formatter={(value: number) => value.toLocaleString()}
-              labelFormatter={(label) => `Ngày (日期): ${formatDate(label)}`}
-            />
-            <Legend />
-            <Line type="monotone" dataKey="orders" name="Số đơn hàng (订单数)" stroke="#8b5cf6" strokeWidth={2} />
-          </LineChart>
-        </ResponsiveContainer>
+      {/* ===== Tables ===== */}
+      <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4">
+        {/* Stores */}
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          <h3 className="text-base font-bold text-gray-800 mb-3">Hiệu quả theo cửa hàng (店铺表现)</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-gray-500 uppercase border-b">
+                  <th className="py-2 pr-2">Cửa hàng</th>
+                  <th className="py-2 px-2 text-right">GMV</th>
+                  <th className="py-2 px-2 text-right">±Kỳ trước</th>
+                  <th className="py-2 px-2 text-right">Chi QC</th>
+                  <th className="py-2 px-2 text-right">ROI</th>
+                  <th className="py-2 pl-2 text-right">Đơn</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleStores.map(s => {
+                  const share = curAgg.gmv > 0 ? (s.gmv / curAgg.gmv) * 100 : 0;
+                  return (
+                    <tr key={s.id} className="border-b last:border-0 hover:bg-gray-50">
+                      <td className="py-2 pr-2">
+                        <div className="font-medium text-gray-800">{s.name}</div>
+                        <div className="h-1 bg-gray-100 rounded mt-1 w-full max-w-[160px]">
+                          <div className="h-1 bg-blue-500 rounded" style={{ width: `${share}%` }} />
+                        </div>
+                      </td>
+                      <td className="py-2 px-2 text-right font-semibold whitespace-nowrap">{shortMoney(s.gmv)}</td>
+                      <td className="py-2 px-2 text-right">
+                        <Delta value={s.delta} />
+                      </td>
+                      <td className="py-2 px-2 text-right text-gray-600 whitespace-nowrap">{shortMoney(s.adCost)}</td>
+                      <td className={`py-2 px-2 text-right font-semibold ${roiColor(s.roi, s.adCost > 0)}`}>
+                        {s.adCost > 0 ? s.roi.toFixed(2) : '—'}
+                      </td>
+                      <td className="py-2 pl-2 text-right text-gray-700">{s.orders.toLocaleString('vi-VN')}</td>
+                    </tr>
+                  );
+                })}
+                {storeRows.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-6 text-center text-gray-400">
+                      Không có dữ liệu trong kỳ này
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          {storeRows.length > 8 && (
+            <button
+              onClick={() => setShowAllStores(v => !v)}
+              className="mt-3 text-sm text-blue-600 hover:underline"
+            >
+              {showAllStores ? 'Thu gọn' : `Xem tất cả ${storeRows.length} cửa hàng`}
+            </button>
+          )}
+        </div>
+
+        {/* Hosts */}
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+          <h3 className="text-base font-bold text-gray-800 mb-3">Hiệu quả theo host (主播表现)</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-gray-500 uppercase border-b">
+                  <th className="py-2 pr-2">#</th>
+                  <th className="py-2 pr-2">Host</th>
+                  <th className="py-2 px-2 text-right">GMV</th>
+                  <th className="py-2 px-2 text-right">Giờ live</th>
+                  <th className="py-2 px-2 text-right">GMV/giờ</th>
+                  <th className="py-2 px-2 text-right">ROI</th>
+                  <th className="py-2 pl-2 text-right">KPI tháng</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleHosts.map((h, i) => (
+                  <tr key={h.name} className="border-b last:border-0 hover:bg-gray-50">
+                    <td className="py-2 pr-2 text-gray-400">{i + 1}</td>
+                    <td className="py-2 pr-2 font-medium text-gray-800">{h.name}</td>
+                    <td className="py-2 px-2 text-right font-semibold whitespace-nowrap">{shortMoney(h.gmv)}</td>
+                    <td className="py-2 px-2 text-right text-gray-600">{h.hours.toFixed(h.hours < 10 ? 1 : 0)}</td>
+                    <td className="py-2 px-2 text-right text-gray-700 whitespace-nowrap">{shortMoney(h.perHour)}</td>
+                    <td className={`py-2 px-2 text-right font-semibold ${roiColor(h.roi, h.adCost > 0)}`}>
+                      {h.adCost > 0 ? h.roi.toFixed(2) : '—'}
+                    </td>
+                    <td className="py-2 pl-2 text-right">
+                      {h.kpiPct === null ? (
+                        <span className="text-gray-300">—</span>
+                      ) : (
+                        <span
+                          className={`font-semibold ${paceText(
+                            kpi.expectedPct > 0 ? h.kpiPct / kpi.expectedPct : 1
+                          )}`}
+                        >
+                          {h.kpiPct.toFixed(0)}%
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {hostRows.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-6 text-center text-gray-400">
+                      Không có dữ liệu trong kỳ này
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          {hostRows.length > 8 && (
+            <button onClick={() => setShowAllHosts(v => !v)} className="mt-3 text-sm text-blue-600 hover:underline">
+              {showAllHosts ? 'Thu gọn' : `Xem tất cả ${hostRows.length} host`}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
 };
-
