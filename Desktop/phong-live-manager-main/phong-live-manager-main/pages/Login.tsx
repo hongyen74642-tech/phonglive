@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fetchPersonnel } from '../services/dataService';
 import { APP_NAME, Lang, setLang, useLang } from '../utils/i18n';
+import { setPersonalMenus } from '../utils/menuAccess';
 
 export const Login: React.FC = () => {
     const [email, setEmail] = useState('');
@@ -38,6 +39,7 @@ export const Login: React.FC = () => {
                     localStorage.setItem('currentUserRole', roleToStore);
                     localStorage.setItem('currentUserDepartment', user.department || '');
                     localStorage.setItem('currentUserPosition', user.position || '');
+                    setPersonalMenus(user.allowedMenuIds);
                     navigate('/');
                     window.location.reload();
                     return;

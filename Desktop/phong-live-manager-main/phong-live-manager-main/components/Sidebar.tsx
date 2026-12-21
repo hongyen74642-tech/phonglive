@@ -4,20 +4,7 @@ import { APP_NAME, Lang, pick, setLang, splitLabel, useLang } from '../utils/i18
 import { ReportType } from '../types';
 import { getCurrentUserRole, canAccessMenu, isAdmin, getCurrentUserDepartment, loadMenuPermissions } from '../utils/permissionUtils';
 
-const MENU_ITEMS = [
-  { id: ReportType.DASHBOARD, label: 'Dashboard (仪表板)', path: '/' },
-  { id: ReportType.LIVE_ADS, label: 'Quản lý Live (直播管理)', path: '/live-reports' },
-  { id: 'live_report_detail', label: 'Chi tiết Báo Cáo Live (直播报告详情)', path: '/live-report-detail' },
-  { id: ReportType.VIDEO_PARAM, label: 'Quản lý Video & KPI (视频和KPI管理)', path: '/video-report' },
-  { id: ReportType.STORE_MGR, label: 'Quản lý Cửa Hàng (店铺管理)', path: '/stores' },
-  { id: 'store_overview', label: 'Tổng Quan Cửa Hàng (店铺总览)', path: '/store-overview' },
-  { id: ReportType.PERSONNEL, label: 'Nhân sự (人事)', path: '/personnel' },
-  { id: ReportType.CPQC, label: 'CPQC (成本管理)', path: '/cpqc' },
-  { id: 'products', label: 'Sản phẩm & Giá vốn (商品与成本)', path: '/products' },
-  { id: 'bd_kol', label: 'Team BD – KOL/KOC (BD达人合作)', path: '/bd-kol' },
-  { id: ReportType.SALARY_REPORT, label: 'Báo Cáo Lương (工资报告)', path: '/salary-report' },
-  { id: 'menu_permissions', label: 'Phân Quyền Menu (菜单权限)', path: '/menu-permissions' },
-];
+import { MENU_ITEMS, useMenuAccess } from '../utils/menuAccess';
 
 export const Sidebar: React.FC = () => {
   const lang = useLang();
@@ -28,52 +15,13 @@ export const Sidebar: React.FC = () => {
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'vi';
   }, [lang]);
 
-  const [permissionsLoaded, setPermissionsLoaded] = useState(false);
-  const [menuPermissionsCache, setMenuPermissionsCache] = useState<any>(null);
-  const userRole = getCurrentUserRole();
-  const userDepartment = getCurrentUserDepartment();
+  const access = useMenuAccess();
 
-  // Load menu permissions từ Firebase khi component mount
-  useEffect(() => {
-    loadMenuPermissions()
-      .then(() => {
-        setPermissionsLoaded(true);
-        // Trigger re-render bằng cách update cache state
-        setMenuPermissionsCache(localStorage.getItem('menuPermissions'));
-      })
-      .catch(err => {
-        console.error('Error loading menu permissions:', err);
-        setPermissionsLoaded(true); // Vẫn set true để không block UI
-      });
-  }, []);
-
-  // Listen for storage changes (khi permissions được update từ modal)
-  useEffect(() => {
-    const handleStorageChange = () => {
-      setMenuPermissionsCache(localStorage.getItem('menuPermissions'));
-    };
-    window.addEventListener('storage', handleStorageChange);
-    // Also listen for custom event khi save permissions
-    window.addEventListener('menuPermissionsUpdated', handleStorageChange);
-    return () => {
-      window.removeEventListener('storage', handleStorageChange);
-      window.removeEventListener('menuPermissionsUpdated', handleStorageChange);
-    };
-  }, []);
-
-  // Filter menu items dựa trên quyền (bao gồm cả role và department)
-  const visibleMenuItems = useMemo(() => {
-    if (!permissionsLoaded) {
-      return []; // Không hiển thị menu nào cho đến khi permissions được load
-    }
-    return MENU_ITEMS.filter(item => {
-      // Menu "Phân Quyền Menu" chỉ hiển thị cho Admin
-      if (item.id === 'menu_permissions') {
-        return isAdmin();
-      }
-      return canAccessMenu(item.id, userRole, userDepartment);
-    });
-  }, [userRole, userDepartment, permissionsLoaded, menuPermissionsCache]);
+  // Only the menus this person may open (admin: all).
+  const visibleMenuItems = useMemo(
+    () => (access.loaded ? MENU_ITEMS.filter(item => access.can(item.id)) : []),
+    [access.loaded, access.version]
+  );
 
   return (
     <aside className="w-64 bg-white border-r border-gray-200 h-screen flex flex-col fixed left-0 top-0 z-50">
@@ -137,6 +85,7 @@ export const Sidebar: React.FC = () => {
             localStorage.removeItem('currentUserRole');
             localStorage.removeItem('currentUserDepartment');
             localStorage.removeItem('currentUserPosition');
+            localStorage.removeItem('currentUserMenus');
             window.location.reload();
           }}
           className="w-full text-xs text-[#1d6ae5] hover:text-[#1d6ae5] font-medium py-1 text-left"
