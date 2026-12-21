@@ -634,3 +634,28 @@ export const deleteKolCollab = async (id: string) => {
   const response = await fetch(`${FIREBASE_URL}/kol_collabs/${id}.json`, { method: 'DELETE' });
   if (!response.ok) throw new Error('Không xóa được');
 };
+
+// --- PERFORMANCE REVIEWS (điểm hiệu suất quản lý chấm, theo tháng) ---
+// Stored at performance_reviews/{YYYY-MM}_{personId}
+
+export const fetchPerformanceReviews = async (month: string): Promise<Record<string, any>> => {
+  const response = await fetch(`${FIREBASE_URL}/performance_reviews.json`);
+  if (!response.ok) throw new Error('Không tải được điểm hiệu suất');
+  const data = (await response.json()) || {};
+  const out: Record<string, any> = {};
+  Object.values(data).forEach((r: any) => {
+    if (r && r.month === month && r.personId) out[r.personId] = r;
+  });
+  return out;
+};
+
+export const savePerformanceReview = async (review: { month: string; personId: string } & Record<string, any>) => {
+  const key = `${review.month}_${review.personId}`.replace(/[.#$\[\]/]/g, '_');
+  const response = await fetch(`${FIREBASE_URL}/performance_reviews/${key}.json`, {
+    method: 'PUT',
+    body: JSON.stringify({ ...review, updatedAt: new Date().toISOString() }),
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!response.ok) throw new Error('Không lưu được điểm hiệu suất');
+  return await response.json();
+};
