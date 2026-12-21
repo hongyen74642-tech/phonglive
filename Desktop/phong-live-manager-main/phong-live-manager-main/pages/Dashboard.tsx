@@ -30,14 +30,14 @@ import {
 
 type PeriodKey = 'today' | 'yesterday' | '7d' | '30d' | 'thisMonth' | 'lastMonth' | 'custom';
 
-const PERIODS: { key: PeriodKey; label: string }[] = [
-  { key: 'today', label: 'Hôm nay (今天)' },
-  { key: 'yesterday', label: 'Hôm qua (昨天)' },
-  { key: '7d', label: '7 ngày (7天)' },
-  { key: '30d', label: '30 ngày (30天)' },
-  { key: 'thisMonth', label: 'Tháng này (本月)' },
-  { key: 'lastMonth', label: 'Tháng trước (上月)' },
-  { key: 'custom', label: 'Tùy chọn (自定义)' },
+const PERIODS: { key: PeriodKey; vi: string; zh: string }[] = [
+  { key: 'today', vi: 'Hôm nay', zh: '今天' },
+  { key: 'yesterday', vi: 'Hôm qua', zh: '昨天' },
+  { key: '7d', vi: '7 ngày', zh: '近7天' },
+  { key: '30d', vi: '30 ngày', zh: '近30天' },
+  { key: 'thisMonth', vi: 'Tháng này', zh: '本月' },
+  { key: 'lastMonth', vi: 'Tháng trước', zh: '上月' },
+  { key: 'custom', vi: 'Tùy chọn', zh: '自定义' },
 ];
 
 // Local-date string (YYYY-MM-DD). toISOString() uses UTC and shifts the day before 7am in Vietnam.
@@ -151,10 +151,10 @@ const sumAgg = (rows: LiveReport[]): Agg => {
 };
 const roiOf = (a: Agg) => (a.adCost > 0 ? a.gmv / a.adCost : 0);
 
-// Palette: neutral greys, navy as the main colour, a muted bronze accent.
-const NAVY = '#0b1f3a';
-const NAVY_SOFT = '#94a3b8';
-const BRONZE = '#a8865a';
+// Palette: bright corporate blue as the main colour, soft greys, a warm gold accent.
+const BLUE = '#1d6ae5';
+const BLUE_SOFT = '#9cc0f5';
+const GOLD = '#e0a526';
 
 // ROI thresholds used for colours across the page.
 const ROI_LOSS = 1;
@@ -167,6 +167,25 @@ const roiColor = (roi: number, hasCost: boolean) => {
 /* ------------------------------------------------------------------ */
 /* Small UI pieces                                                     */
 /* ------------------------------------------------------------------ */
+
+// Bilingual label: Vietnamese first, Chinese as a lighter, smaller companion.
+const Bi: React.FC<{ vi: React.ReactNode; zh: string; stacked?: boolean; className?: string }> = ({
+  vi,
+  zh,
+  stacked,
+  className,
+}) =>
+  stacked ? (
+    <span className={`inline-flex flex-col leading-tight ${className || ''}`}>
+      <span>{vi}</span>
+      <span className="text-[max(0.78em,10px)] font-normal normal-case tracking-normal opacity-60 mt-0.5">{zh}</span>
+    </span>
+  ) : (
+    <span className={className}>
+      {vi}
+      <span className="ml-2 text-[max(0.8em,11px)] font-normal normal-case tracking-[0.04em] text-slate-400">{zh}</span>
+    </span>
+  );
 
 const Delta: React.FC<{ value: number | null; inverse?: boolean }> = ({ value, inverse }) => {
   if (value === null) return <span className="text-xs text-slate-400">—</span>;
@@ -185,7 +204,7 @@ const Delta: React.FC<{ value: number | null; inverse?: boolean }> = ({ value, i
 };
 
 const KpiCard: React.FC<{
-  title: string;
+  title: React.ReactNode;
   value: string;
   sub?: React.ReactNode;
   delta: number | null;
@@ -233,7 +252,7 @@ const Bar100: React.FC<{ pct: number; marker?: number; color: string }> = ({ pct
     <div className={`h-full rounded-full ${color}`} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
     {marker !== undefined && (
       <div
-        className="absolute -top-1 h-3.5 w-px bg-[#a8865a]"
+        className="absolute -top-1 h-3.5 w-px bg-[#e0a526]"
         style={{ left: `${Math.min(100, Math.max(0, marker))}%` }}
         title="Tiến độ cần đạt hôm nay"
       />
@@ -241,11 +260,11 @@ const Bar100: React.FC<{ pct: number; marker?: number; color: string }> = ({ pct
   </div>
 );
 
-// On track: navy. Slightly behind: bronze. Clearly behind (< 70% of expected pace): muted rose.
+// On track: blue. Slightly behind: gold. Clearly behind (< 70% of expected pace): rose.
 const paceColor = (ratio: number) =>
-  ratio >= 0.85 ? 'bg-[#0b1f3a]' : ratio >= 0.7 ? 'bg-[#a8865a]' : 'bg-rose-700/80';
+  ratio >= 0.85 ? 'bg-[#1d6ae5]' : ratio >= 0.7 ? 'bg-[#e0a526]' : 'bg-rose-500';
 const paceText = (ratio: number) =>
-  ratio >= 0.85 ? 'text-slate-900' : ratio >= 0.7 ? 'text-[#8a6a3f]' : 'text-rose-700';
+  ratio >= 0.85 ? 'text-slate-900' : ratio >= 0.7 ? 'text-[#b7791f]' : 'text-rose-700';
 
 /* ------------------------------------------------------------------ */
 /* Page                                                                */
@@ -485,7 +504,9 @@ export const Dashboard: React.FC = () => {
   if (isLoading) {
     return (
       <div className="p-6 bg-slate-50 min-h-screen flex items-center justify-center">
-        <div className="text-slate-500">Đang tải dữ liệu... (正在加载数据...)</div>
+        <div className="text-slate-500 text-center">
+          <Bi stacked vi="Đang tải dữ liệu..." zh="正在加载数据..." />
+        </div>
       </div>
     );
   }
@@ -503,12 +524,16 @@ export const Dashboard: React.FC = () => {
   const visibleHosts = showAllHosts ? hostRows : hostRows.slice(0, 8);
 
   return (
-    <div className="p-4 md:p-8 bg-[#f7f7f5] min-h-screen font-sans space-y-6 text-slate-800">
+    <div className="p-4 md:p-8 bg-[#f4f7fc] min-h-screen font-sans space-y-6 text-slate-800">
       {/* ===== Header ===== */}
       <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3">
         <div>
-          <p className="text-[11px] uppercase tracking-[0.2em] text-[#a8865a] font-medium">Executive overview</p>
-          <h2 className="text-[26px] font-semibold text-slate-900 tracking-tight mt-1">Tổng quan kinh doanh (经营总览)</h2>
+          <p className="text-[11px] uppercase tracking-[0.2em] text-[#1d6ae5] font-semibold">
+            Báo cáo điều hành <span className="mx-1 text-slate-300">|</span> 经营报告
+          </p>
+          <h2 className="text-[26px] font-semibold text-slate-900 tracking-tight mt-1">
+            <Bi vi="Tổng quan kinh doanh" zh="经营总览" />
+          </h2>
           <p className="text-sm text-slate-500 mt-1">
             Kỳ xem: <span className="font-medium text-slate-800">{rangeLabel}</span> · so với kỳ trước {prevLabel}
             {loadedAt && (
@@ -525,7 +550,7 @@ export const Dashboard: React.FC = () => {
             value={selectedStore}
             onChange={e => setSelectedStore(e.target.value)}
           >
-            <option value="all">Tất cả cửa hàng (所有店铺)</option>
+            <option value="all">Tất cả cửa hàng · 所有店铺</option>
             {stores.map(s => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -548,11 +573,11 @@ export const Dashboard: React.FC = () => {
           <button
             key={p.key}
             onClick={() => setPeriod(p.key)}
-            className={`px-3.5 py-2 text-[13px] border-r border-slate-200 last:border-r-0 transition-colors ${
-              period === p.key ? 'bg-[#0b1f3a] text-white' : 'text-slate-600 hover:bg-slate-50'
+            className={`px-4 py-1.5 text-[13px] border-r border-slate-200 last:border-r-0 transition-colors ${
+              period === p.key ? 'bg-[#1d6ae5] text-white' : 'text-slate-600 hover:bg-slate-50'
             }`}
           >
-            {p.label}
+            <Bi stacked vi={p.vi} zh={p.zh} />
           </button>
         ))}
         </div>
@@ -578,15 +603,15 @@ export const Dashboard: React.FC = () => {
       {/* ===== KPI cards ===== */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
-          title="Doanh số GMV (销售额)"
+          title={<Bi vi="Doanh số GMV" zh="销售额" />}
           value={`${shortMoney(curAgg.gmv)} ₫`}
           sub={<>{formatCurrency(curAgg.gmv)} · kỳ trước {shortMoney(prevAgg.gmv)}</>}
           delta={pctChange(curAgg.gmv, prevAgg.gmv)}
           spark={sparkSource.map(d => ({ v: d.gmv }))}
-          color={NAVY}
+          color={BLUE}
         />
         <KpiCard
-          title="Chi phí QC (广告费)"
+          title={<Bi vi="Chi phí QC" zh="广告费" />}
           value={`${shortMoney(curAgg.adCost)} ₫`}
           sub={
             <>
@@ -596,19 +621,19 @@ export const Dashboard: React.FC = () => {
           delta={pctChange(curAgg.adCost, prevAgg.adCost)}
           inverse
           spark={sparkSource.map(d => ({ v: d.adCost }))}
-          color={NAVY_SOFT}
+          color={BLUE_SOFT}
         />
         <KpiCard
-          title="ROI (投资回报率)"
+          title={<Bi vi="ROI" zh="投资回报率" />}
           value={curAgg.adCost > 0 ? curRoi.toFixed(2) : '—'}
           valueClass={roiColor(curRoi, curAgg.adCost > 0)}
           sub={<>1đ quảng cáo thu về {curAgg.adCost > 0 ? curRoi.toFixed(1) : '—'}đ GMV</>}
           delta={prevRoi > 0 ? pctChange(curRoi, prevRoi) : null}
           spark={sparkSource.map(d => ({ v: d.roi || 0 }))}
-          color={BRONZE}
+          color={GOLD}
         />
         <KpiCard
-          title="Đơn hàng (订单)"
+          title={<Bi vi="Đơn hàng" zh="订单" />}
           value={curAgg.orders.toLocaleString('vi-VN')}
           sub={
             <>
@@ -617,7 +642,7 @@ export const Dashboard: React.FC = () => {
           }
           delta={pctChange(curAgg.orders, prevAgg.orders)}
           spark={sparkSource.map(d => ({ v: d.orders }))}
-          color={NAVY}
+          color={BLUE}
         />
       </div>
 
@@ -626,7 +651,7 @@ export const Dashboard: React.FC = () => {
         <div className="xl:col-span-2 bg-white border border-slate-200 rounded-lg p-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-[15px] font-semibold text-slate-900">
-              Tiến độ KPI tháng {kpi.monthKey.slice(5)}/{kpi.monthKey.slice(0, 4)} (月度KPI进度)
+              <Bi vi={`Tiến độ KPI tháng ${kpi.monthKey.slice(5)}/${kpi.monthKey.slice(0, 4)}`} zh="月度KPI进度" />
             </h3>
             {kpi.target > 0 && (
               <span className="text-xs text-slate-500">
@@ -639,12 +664,12 @@ export const Dashboard: React.FC = () => {
             <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
                 <div>
-                  <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500">Đã đạt (已完成)</p>
+                  <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500"><Bi vi="Đã đạt" zh="已完成" /></p>
                   <p className="text-xl font-semibold text-slate-900 tabular-nums mt-1">{shortMoney(kpi.actual)} ₫</p>
                   <p className={`text-sm font-semibold ${paceText(kpi.ratio)}`}>{kpi.pct.toFixed(1)}% mục tiêu</p>
                 </div>
                 <div>
-                  <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500">Mục tiêu (目标)</p>
+                  <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500"><Bi vi="Mục tiêu" zh="目标" /></p>
                   <p className="text-xl font-semibold text-slate-900 tabular-nums mt-1">{shortMoney(kpi.target)} ₫</p>
                   <p className="text-sm text-slate-500">
                     {kpi.actual >= kpi.target
@@ -653,7 +678,7 @@ export const Dashboard: React.FC = () => {
                   </p>
                 </div>
                 <div>
-                  <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500">Dự báo cuối tháng (月底预测)</p>
+                  <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500"><Bi vi="Dự báo cuối tháng" zh="月底预测" /></p>
                   <p className={`text-xl font-semibold tabular-nums mt-1 ${kpi.forecast >= kpi.target ? 'text-slate-900' : paceText(kpi.forecast / kpi.target)}`}>
                     {shortMoney(kpi.forecast)} ₫
                   </p>
@@ -693,14 +718,14 @@ export const Dashboard: React.FC = () => {
             </>
           ) : (
             <p className="text-sm text-slate-500 mt-4">
-              Chưa có mục tiêu KPI cho tháng này. Vào mục Nhân sự (人事) để giao KPI tháng cho từng người.
+              Chưa có mục tiêu KPI cho tháng này. Vào mục Nhân sự để giao KPI tháng cho từng người.
             </p>
           )}
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-6">
           <h3 className="text-[15px] font-semibold text-slate-900">
-            Cần chú ý (需要关注){' '}
+            <Bi vi="Cần chú ý" zh="需要关注" />{' '}
             {alerts.length > 0 && (
               <span className="ml-1 text-xs font-medium text-slate-500 tabular-nums">
                 {alerts.length}
@@ -717,7 +742,7 @@ export const Dashboard: React.FC = () => {
                 <li key={i} className="flex gap-3 py-2.5 text-sm text-slate-700">
                   <span
                     className={`mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 ${
-                      a.level === 'red' ? 'bg-rose-700' : 'bg-[#a8865a]'
+                      a.level === 'red' ? 'bg-rose-700' : 'bg-[#e0a526]'
                     }`}
                   />
                   <span>{a.text}</span>
@@ -731,7 +756,7 @@ export const Dashboard: React.FC = () => {
       {/* ===== Trend chart ===== */}
       {daily.length > 1 && (
         <div className="bg-white border border-slate-200 rounded-lg p-6">
-          <h3 className="text-[15px] font-semibold text-slate-900 mb-3">Diễn biến theo ngày (每日趋势)</h3>
+          <h3 className="text-[15px] font-semibold text-slate-900 mb-3"><Bi vi="Diễn biến theo ngày" zh="每日趋势" /></h3>
           <ResponsiveContainer width="100%" height={320}>
             <ComposedChart data={daily} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eef0f2" />
@@ -749,14 +774,14 @@ export const Dashboard: React.FC = () => {
                 formatter={(v: number, name: string) => (name.startsWith('ROI') ? [v, name] : [formatCurrency(v), name])}
               />
               <Legend wrapperStyle={{ fontSize: 13 }} />
-              <Bar yAxisId="money" dataKey="gmv" name="GMV (销售额)" fill={NAVY} radius={[2, 2, 0, 0]} />
-              <Bar yAxisId="money" dataKey="adCost" name="Chi phí QC (广告费)" fill="#cbd5e1" radius={[2, 2, 0, 0]} />
+              <Bar yAxisId="money" dataKey="gmv" name="GMV · 销售额" fill={BLUE} radius={[2, 2, 0, 0]} />
+              <Bar yAxisId="money" dataKey="adCost" name="Chi phí QC · 广告费" fill="#d5dde8" radius={[2, 2, 0, 0]} />
               <Line
                 yAxisId="roi"
                 type="monotone"
                 dataKey="roi"
                 name="ROI"
-                stroke={BRONZE}
+                stroke={GOLD}
                 strokeWidth={2}
                 dot={false}
                 connectNulls
@@ -770,17 +795,17 @@ export const Dashboard: React.FC = () => {
       <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4">
         {/* Stores */}
         <div className="bg-white border border-slate-200 rounded-lg p-6">
-          <h3 className="text-[15px] font-semibold text-slate-900 mb-3">Hiệu quả theo cửa hàng (店铺表现)</h3>
+          <h3 className="text-[15px] font-semibold text-slate-900 mb-3"><Bi vi="Hiệu quả theo cửa hàng" zh="店铺表现" /></h3>
           <div className="overflow-x-auto">
             <table className="w-full text-sm tabular-nums">
               <thead>
                 <tr className="text-left text-[11px] text-slate-500 uppercase tracking-[0.08em] border-b border-slate-200">
-                  <th className="py-2 pr-2">Cửa hàng</th>
-                  <th className="py-2 px-2 text-right">GMV</th>
-                  <th className="py-2 px-2 text-right">±Kỳ trước</th>
-                  <th className="py-2 px-2 text-right">Chi QC</th>
-                  <th className="py-2 px-2 text-right">ROI</th>
-                  <th className="py-2 pl-2 text-right">Đơn</th>
+                  <th className="py-2 pr-2 align-bottom"><Bi stacked vi="Cửa hàng" zh="店铺" /></th>
+                  <th className="py-2 px-2 text-right align-bottom"><Bi stacked className="items-end" vi="GMV" zh="销售额" /></th>
+                  <th className="py-2 px-2 text-right align-bottom"><Bi stacked className="items-end" vi="±Kỳ trước" zh="环比" /></th>
+                  <th className="py-2 px-2 text-right align-bottom"><Bi stacked className="items-end" vi="Chi QC" zh="广告费" /></th>
+                  <th className="py-2 px-2 text-right align-bottom"><Bi stacked className="items-end" vi="ROI" zh="回报率" /></th>
+                  <th className="py-2 pl-2 text-right align-bottom"><Bi stacked className="items-end" vi="Đơn" zh="订单" /></th>
                 </tr>
               </thead>
               <tbody>
@@ -791,7 +816,7 @@ export const Dashboard: React.FC = () => {
                       <td className="py-2 pr-2">
                         <div className="font-medium text-slate-800">{s.name}</div>
                         <div className="h-0.5 bg-slate-100 rounded mt-1.5 w-full max-w-[160px]">
-                          <div className="h-0.5 bg-[#0b1f3a] rounded" style={{ width: `${share}%` }} />
+                          <div className="h-0.5 bg-[#1d6ae5] rounded" style={{ width: `${share}%` }} />
                         </div>
                       </td>
                       <td className="py-2 px-2 text-right font-medium text-slate-900 whitespace-nowrap">{shortMoney(s.gmv)}</td>
@@ -828,18 +853,18 @@ export const Dashboard: React.FC = () => {
 
         {/* Hosts */}
         <div className="bg-white border border-slate-200 rounded-lg p-6">
-          <h3 className="text-[15px] font-semibold text-slate-900 mb-3">Hiệu quả theo host (主播表现)</h3>
+          <h3 className="text-[15px] font-semibold text-slate-900 mb-3"><Bi vi="Hiệu quả theo host" zh="主播表现" /></h3>
           <div className="overflow-x-auto">
             <table className="w-full text-sm tabular-nums">
               <thead>
                 <tr className="text-left text-[11px] text-slate-500 uppercase tracking-[0.08em] border-b border-slate-200">
-                  <th className="py-2 pr-2">#</th>
-                  <th className="py-2 pr-2">Host</th>
-                  <th className="py-2 px-2 text-right">GMV</th>
-                  <th className="py-2 px-2 text-right">Giờ live</th>
-                  <th className="py-2 px-2 text-right">GMV/giờ</th>
-                  <th className="py-2 px-2 text-right">ROI</th>
-                  <th className="py-2 pl-2 text-right">KPI tháng</th>
+                  <th className="py-2 pr-2 align-bottom">#</th>
+                  <th className="py-2 pr-2 align-bottom"><Bi stacked vi="Host" zh="主播" /></th>
+                  <th className="py-2 px-2 text-right align-bottom"><Bi stacked className="items-end" vi="GMV" zh="销售额" /></th>
+                  <th className="py-2 px-2 text-right align-bottom"><Bi stacked className="items-end" vi="Giờ live" zh="直播时长" /></th>
+                  <th className="py-2 px-2 text-right align-bottom"><Bi stacked className="items-end" vi="GMV/giờ" zh="每小时GMV" /></th>
+                  <th className="py-2 px-2 text-right align-bottom"><Bi stacked className="items-end" vi="ROI" zh="回报率" /></th>
+                  <th className="py-2 pl-2 text-right align-bottom"><Bi stacked className="items-end" vi="KPI tháng" zh="月度KPI" /></th>
                 </tr>
               </thead>
               <tbody>
