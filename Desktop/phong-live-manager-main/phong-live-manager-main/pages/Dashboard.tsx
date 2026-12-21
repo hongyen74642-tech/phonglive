@@ -15,6 +15,7 @@ import {
 import { fetchLiveReports, fetchPersonnel, fetchStores } from '../services/dataService';
 import { LiveReport, Personnel, Store } from '../types';
 import { formatCurrency, matchNames } from '../utils/formatUtils';
+import { Lang, pick, useLang } from '../utils/i18n';
 import {
   getCurrentUserName,
   getPartnerId,
@@ -109,10 +110,17 @@ const sessionHours = (r: LiveReport): number => {
   return 0;
 };
 
-const shortMoney = (v: number): string => {
+// Short money: "7.35 tỷ" / "820 tr" in Vietnamese, "73.5亿" / "820万" in Chinese.
+const shortMoney = (v: number, lang: Lang = 'vi'): string => {
   const a = Math.abs(v);
-  if (a >= 1e9) return `${(v / 1e9).toFixed(2).replace(/\.?0+$/, '')} tỷ`;
-  if (a >= 1e6) return `${(v / 1e6).toFixed(1).replace(/\.0$/, '')} tr`;
+  const trim = (x: number, d: number) => x.toFixed(d).replace(/\.?0+$/, '');
+  if (lang === 'zh') {
+    if (a >= 1e8) return `${trim(v / 1e8, 2)}亿`;
+    if (a >= 1e4) return `${trim(v / 1e4, a >= 1e6 ? 0 : 1)}万`;
+    return `${Math.round(v)}`;
+  }
+  if (a >= 1e9) return `${trim(v / 1e9, 2)} tỷ`;
+  if (a >= 1e6) return `${trim(v / 1e6, 1)} tr`;
   if (a >= 1e3) return `${Math.round(v / 1e3)}k`;
   return `${Math.round(v)}`;
 };
@@ -168,24 +176,15 @@ const roiColor = (roi: number, hasCost: boolean) => {
 /* Small UI pieces                                                     */
 /* ------------------------------------------------------------------ */
 
-// Bilingual label: Vietnamese first, Chinese as a lighter, smaller companion.
+// Label in the chosen interface language only (Vietnamese or Chinese, never both).
 const Bi: React.FC<{ vi: React.ReactNode; zh: string; stacked?: boolean; className?: string }> = ({
   vi,
   zh,
-  stacked,
   className,
-}) =>
-  stacked ? (
-    <span className={`inline-flex flex-col leading-tight ${className || ''}`}>
-      <span>{vi}</span>
-      <span className="text-[max(0.78em,10px)] font-normal normal-case tracking-normal opacity-60 mt-0.5">{zh}</span>
-    </span>
-  ) : (
-    <span className={className}>
-      {vi}
-      <span className="ml-2 text-[max(0.8em,11px)] font-normal normal-case tracking-[0.04em] text-slate-400">{zh}</span>
-    </span>
-  );
+}) => {
+  const lang = useLang();
+  return <span className={className}>{lang === 'zh' ? zh : vi}</span>;
+};
 
 const Delta: React.FC<{ value: number | null; inverse?: boolean }> = ({ value, inverse }) => {
   if (value === null) return <span className="text-xs text-slate-400">—</span>;
@@ -254,13 +253,21 @@ const Bar100: React.FC<{ pct: number; marker?: number; color: string }> = ({ pct
       <div
         className="absolute -top-1 h-3.5 w-px bg-[#e0a526]"
         style={{ left: `${Math.min(100, Math.max(0, marker))}%` }}
-        title="Tiến độ cần đạt hôm nay"
+        title={pick(getLangSafe(), 'Tiến độ cần đạt hôm nay', '今日应达进度')}
       />
     )}
   </div>
 );
 
 // On track: blue. Slightly behind: gold. Clearly behind (< 70% of expected pace): rose.
+const getLangSafe = (): Lang => {
+  try {
+    return localStorage.getItem('appLang') === 'zh' ? 'zh' : 'vi';
+  } catch {
+    return 'vi';
+  }
+};
+
 const paceColor = (ratio: number) =>
   ratio >= 0.85 ? 'bg-[#1d6ae5]' : ratio >= 0.7 ? 'bg-[#e0a526]' : 'bg-rose-500';
 const paceText = (ratio: number) =>
@@ -271,6 +278,9 @@ const paceText = (ratio: number) =>
 /* ------------------------------------------------------------------ */
 
 export const Dashboard: React.FC = () => {
+  const lang = useLang();
+  const T = (vi: string, zh: string) => pick(lang, vi, zh);
+  const sm = (v: number) => shortMoney(v, lang);
   const [stores, setStores] = useState<Store[]>([]);
   const [reports, setReports] = useState<LiveReport[]>([]);
   const [personnel, setPersonnel] = useState<Personnel[]>([]);
@@ -346,8 +356,8 @@ export const Dashboard: React.FC = () => {
   const storeName = useMemo(() => {
     const m: Record<string, string> = {};
     stores.forEach(s => (m[s.id] = s.name));
-    return (id: string) => m[id] || id || 'Không rõ';
-  }, [stores]);
+    return (id: string) => m[id] || id || pick(lang, 'Không rõ', '未知');
+  }, [stores, lang]);
 
   const byStore = useMemo(
     () => reports.filter(r => selectedStore === 'all' || r.channelId === selectedStore),
@@ -453,7 +463,7 @@ export const Dashboard: React.FC = () => {
   const hostRows = useMemo(() => {
     const m: Record<string, { name: string } & Agg> = {};
     cur.forEach(r => {
-      const name = (r.hostName || 'Không rõ').trim();
+      const name = (r.hostName || pick(lang, 'Không rõ', '未知')).trim();
       const key = name.toLowerCase().replace(/\s+/g, ' ');
       if (!m[key]) m[key] = { name, ...emptyAgg() };
       addTo(m[key], r);
@@ -469,7 +479,7 @@ export const Dashboard: React.FC = () => {
         };
       })
       .sort((a, b) => b.gmv - a.gmv);
-  }, [cur, kpi.hosts]);
+  }, [cur, kpi.hosts, lang]);
 
   // ---- Alerts ----
   const alerts = useMemo(() => {
@@ -479,12 +489,27 @@ export const Dashboard: React.FC = () => {
       if (s.adCost > 0 && s.roi < ROI_LOSS)
         list.push({
           level: 'red',
-          text: `${s.name}: ROI ${s.roi.toFixed(2)} – chi QC ${shortMoney(s.adCost)} nhưng GMV chỉ ${shortMoney(s.gmv)}`,
+          text: T(
+            `${s.name}: ROI ${s.roi.toFixed(2)} – chi QC ${sm(s.adCost)} nhưng GMV chỉ ${sm(s.gmv)}`,
+            `${s.name}：ROI ${s.roi.toFixed(2)}，广告费 ${sm(s.adCost)}，GMV 仅 ${sm(s.gmv)}`
+          ),
         });
       if (s.prevGmv > 0 && s.delta !== null && s.delta <= -30)
-        list.push({ level: 'amber', text: `${s.name}: GMV giảm ${Math.abs(s.delta).toFixed(0)}% so với kỳ trước` });
+        list.push({
+          level: 'amber',
+          text: T(
+            `${s.name}: GMV giảm ${Math.abs(s.delta).toFixed(0)}% so với kỳ trước`,
+            `${s.name}：GMV 环比下降 ${Math.abs(s.delta).toFixed(0)}%`
+          ),
+        });
       if (range.to >= today && s.lastDay && daysBetween(s.lastDay, today) - 1 >= 2)
-        list.push({ level: 'amber', text: `${s.name}: ${daysBetween(s.lastDay, today) - 1} ngày chưa có báo cáo live` });
+        list.push({
+          level: 'amber',
+          text: T(
+            `${s.name}: ${daysBetween(s.lastDay, today) - 1} ngày chưa có báo cáo live`,
+            `${s.name}：已 ${daysBetween(s.lastDay, today) - 1} 天无直播报告`
+          ),
+        });
     });
     if (kpi.target > 0 && kpi.elapsed > 0) {
       kpi.hosts.forEach(h => {
@@ -492,12 +517,15 @@ export const Dashboard: React.FC = () => {
         if (r < 0.7)
           list.push({
             level: 'amber',
-            text: `${h.name}: đạt ${((h.gmv / h.target) * 100).toFixed(0)}% KPI tháng (cần ~${kpi.expectedPct.toFixed(0)}%)`,
+            text: T(
+              `${h.name}: đạt ${((h.gmv / h.target) * 100).toFixed(0)}% KPI tháng, cần ~${kpi.expectedPct.toFixed(0)}%`,
+              `${h.name}：月度KPI完成 ${((h.gmv / h.target) * 100).toFixed(0)}%，应达约 ${kpi.expectedPct.toFixed(0)}%`
+            ),
           });
       });
     }
     return list.sort((a, b) => (a.level === b.level ? 0 : a.level === 'red' ? -1 : 1));
-  }, [storeRows, kpi, range]);
+  }, [storeRows, kpi, range, lang]);
 
   /* ---------------------------------------------------------------- */
 
@@ -529,17 +557,19 @@ export const Dashboard: React.FC = () => {
       <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3">
         <div>
           <p className="text-[11px] uppercase tracking-[0.2em] text-[#1d6ae5] font-semibold">
-            Báo cáo điều hành <span className="mx-1 text-slate-300">|</span> 经营报告
+            {T('Báo cáo điều hành', '经营报告')}
           </p>
           <h2 className="text-[26px] font-semibold text-slate-900 tracking-tight mt-1">
             <Bi vi="Tổng quan kinh doanh" zh="经营总览" />
           </h2>
           <p className="text-sm text-slate-500 mt-1">
-            Kỳ xem: <span className="font-medium text-slate-800">{rangeLabel}</span> · so với kỳ trước {prevLabel}
+            {T('Kỳ xem', '统计期间')}: <span className="font-medium text-slate-800">{rangeLabel}</span> ·{' '}
+            {T('so với kỳ trước', '对比上期')} {prevLabel}
             {loadedAt && (
               <>
                 {' '}
-                · cập nhật {loadedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                · {T('cập nhật', '更新于')}{' '}
+                {loadedAt.toLocaleTimeString(lang === 'zh' ? 'zh-CN' : 'vi-VN', { hour: '2-digit', minute: '2-digit' })}
               </>
             )}
           </p>
@@ -550,7 +580,7 @@ export const Dashboard: React.FC = () => {
             value={selectedStore}
             onChange={e => setSelectedStore(e.target.value)}
           >
-            <option value="all">Tất cả cửa hàng · 所有店铺</option>
+            <option value="all">{T('Tất cả cửa hàng', '所有店铺')}</option>
             {stores.map(s => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -560,9 +590,9 @@ export const Dashboard: React.FC = () => {
           <button
             onClick={loadData}
             className="border border-slate-300 rounded-md px-3 py-2 text-sm bg-white text-slate-700 hover:bg-slate-50"
-            title="Tải lại dữ liệu"
+            title={T('Tải lại dữ liệu', '重新加载数据')}
           >
-            ⟳ Làm mới
+            ⟳ {T('Làm mới', '刷新')}
           </button>
         </div>
       </div>
@@ -604,18 +634,22 @@ export const Dashboard: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
           title={<Bi vi="Doanh số GMV" zh="销售额" />}
-          value={`${shortMoney(curAgg.gmv)} ₫`}
-          sub={<>{formatCurrency(curAgg.gmv)} · kỳ trước {shortMoney(prevAgg.gmv)}</>}
+          value={`${sm(curAgg.gmv)} ₫`}
+          sub={
+            <>
+              {formatCurrency(curAgg.gmv)} · {T('kỳ trước', '上期')} {sm(prevAgg.gmv)}
+            </>
+          }
           delta={pctChange(curAgg.gmv, prevAgg.gmv)}
           spark={sparkSource.map(d => ({ v: d.gmv }))}
           color={BLUE}
         />
         <KpiCard
           title={<Bi vi="Chi phí QC" zh="广告费" />}
-          value={`${shortMoney(curAgg.adCost)} ₫`}
+          value={`${sm(curAgg.adCost)} ₫`}
           sub={
             <>
-              {formatCurrency(curAgg.adCost)} · chiếm <b className={costRatio > 33 ? 'text-rose-700 font-medium' : 'text-slate-700 font-medium'}>{costRatio.toFixed(1)}%</b> GMV
+              {formatCurrency(curAgg.adCost)} · {T('chiếm', '占')} <b className={costRatio > 33 ? 'text-rose-700 font-medium' : 'text-slate-700 font-medium'}>{costRatio.toFixed(1)}%</b> GMV
             </>
           }
           delta={pctChange(curAgg.adCost, prevAgg.adCost)}
@@ -627,17 +661,23 @@ export const Dashboard: React.FC = () => {
           title={<Bi vi="ROI" zh="投资回报率" />}
           value={curAgg.adCost > 0 ? curRoi.toFixed(2) : '—'}
           valueClass={roiColor(curRoi, curAgg.adCost > 0)}
-          sub={<>1đ quảng cáo thu về {curAgg.adCost > 0 ? curRoi.toFixed(1) : '—'}đ GMV</>}
+          sub={
+            <>
+              {T('1đ quảng cáo thu về', '每1元广告带来')} {curAgg.adCost > 0 ? curRoi.toFixed(1) : '—'}
+              {T('đ GMV', '元 GMV')}
+            </>
+          }
           delta={prevRoi > 0 ? pctChange(curRoi, prevRoi) : null}
           spark={sparkSource.map(d => ({ v: d.roi || 0 }))}
           color={GOLD}
         />
         <KpiCard
           title={<Bi vi="Đơn hàng" zh="订单" />}
-          value={curAgg.orders.toLocaleString('vi-VN')}
+          value={curAgg.orders.toLocaleString(lang === 'zh' ? 'zh-CN' : 'vi-VN')}
           sub={
             <>
-              Giá trị TB/đơn: {formatCurrency(aov)} · {curAgg.sessions} phiên live · {Math.round(curAgg.hours)} giờ
+              {T('Giá trị TB/đơn', '客单价')}: {formatCurrency(aov)} · {curAgg.sessions} {T('phiên live', '场直播')} ·{' '}
+              {Math.round(curAgg.hours)} {T('giờ', '小时')}
             </>
           }
           delta={pctChange(curAgg.orders, prevAgg.orders)}
@@ -651,11 +691,15 @@ export const Dashboard: React.FC = () => {
         <div className="xl:col-span-2 bg-white border border-slate-200 rounded-lg p-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-[15px] font-semibold text-slate-900">
-              <Bi vi={`Tiến độ KPI tháng ${kpi.monthKey.slice(5)}/${kpi.monthKey.slice(0, 4)}`} zh="月度KPI进度" />
+              <Bi
+                vi={`Tiến độ KPI tháng ${kpi.monthKey.slice(5)}/${kpi.monthKey.slice(0, 4)}`}
+                zh={`${kpi.monthKey.slice(0, 4)}年${Number(kpi.monthKey.slice(5))}月 KPI进度`}
+              />
             </h3>
             {kpi.target > 0 && (
               <span className="text-xs text-slate-500">
-                Ngày {kpi.elapsed}/{kpi.daysInMonth} · cần đạt ~{kpi.expectedPct.toFixed(0)}%
+                {T('Ngày', '第')} {kpi.elapsed}/{kpi.daysInMonth}
+                {T('', '天')} · {T('cần đạt', '应达')} ~{kpi.expectedPct.toFixed(0)}%
               </span>
             )}
           </div>
@@ -665,25 +709,27 @@ export const Dashboard: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
                 <div>
                   <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500"><Bi vi="Đã đạt" zh="已完成" /></p>
-                  <p className="text-xl font-semibold text-slate-900 tabular-nums mt-1">{shortMoney(kpi.actual)} ₫</p>
-                  <p className={`text-sm font-semibold ${paceText(kpi.ratio)}`}>{kpi.pct.toFixed(1)}% mục tiêu</p>
+                  <p className="text-xl font-semibold text-slate-900 tabular-nums mt-1">{sm(kpi.actual)} ₫</p>
+                  <p className={`text-sm font-semibold ${paceText(kpi.ratio)}`}>{kpi.pct.toFixed(1)}% {T('mục tiêu', '目标')}
+                  </p>
                 </div>
                 <div>
                   <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500"><Bi vi="Mục tiêu" zh="目标" /></p>
-                  <p className="text-xl font-semibold text-slate-900 tabular-nums mt-1">{shortMoney(kpi.target)} ₫</p>
+                  <p className="text-xl font-semibold text-slate-900 tabular-nums mt-1">{sm(kpi.target)} ₫</p>
                   <p className="text-sm text-slate-500">
                     {kpi.actual >= kpi.target
-                      ? 'Đã vượt mục tiêu'
-                      : `Còn thiếu ${shortMoney(kpi.target - kpi.actual)} ₫`}
+                      ? T('Đã vượt mục tiêu', '已超额完成')
+                      : `${T('Còn thiếu', '尚差')} ${sm(kpi.target - kpi.actual)} ₫`}
                   </p>
                 </div>
                 <div>
                   <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500"><Bi vi="Dự báo cuối tháng" zh="月底预测" /></p>
                   <p className={`text-xl font-semibold tabular-nums mt-1 ${kpi.forecast >= kpi.target ? 'text-slate-900' : paceText(kpi.forecast / kpi.target)}`}>
-                    {shortMoney(kpi.forecast)} ₫
+                    {sm(kpi.forecast)} ₫
                   </p>
                   <p className="text-sm text-slate-500">
-                    ≈ {kpi.target > 0 ? ((kpi.forecast / kpi.target) * 100).toFixed(0) : 0}% mục tiêu nếu giữ nhịp hiện tại
+                    {T('≈', '约为目标的')} {kpi.target > 0 ? ((kpi.forecast / kpi.target) * 100).toFixed(0) : 0}%
+                    {T(' mục tiêu nếu giữ nhịp hiện tại', '（按当前进度）')}
                   </p>
                 </div>
               </div>
@@ -704,7 +750,7 @@ export const Dashboard: React.FC = () => {
                           <span className={`font-semibold ${paceText(r)}`}>
                             {pct.toFixed(0)}%{' '}
                             <span className="text-slate-400 font-normal">
-                              ({shortMoney(h.gmv)}/{shortMoney(h.target)})
+                              ({sm(h.gmv)}/{sm(h.target)})
                             </span>
                           </span>
                         </div>
@@ -718,7 +764,10 @@ export const Dashboard: React.FC = () => {
             </>
           ) : (
             <p className="text-sm text-slate-500 mt-4">
-              Chưa có mục tiêu KPI cho tháng này. Vào mục Nhân sự để giao KPI tháng cho từng người.
+              {T(
+                'Chưa có mục tiêu KPI cho tháng này. Vào mục Nhân sự để giao KPI tháng cho từng người.',
+                '本月尚未设置KPI目标。请在“人事”中为每位员工设置月度KPI。'
+              )}
             </p>
           )}
         </div>
@@ -734,7 +783,7 @@ export const Dashboard: React.FC = () => {
           </h3>
           {alerts.length === 0 ? (
             <div className="mt-4 text-sm text-slate-500">
-              ✓ Không có điểm bất thường trong kỳ này.
+              ✓ {T('Không có điểm bất thường trong kỳ này.', '本期无异常。')}
             </div>
           ) : (
             <ul className="mt-3 divide-y divide-slate-100 max-h-[360px] overflow-y-auto pr-1">
@@ -761,7 +810,7 @@ export const Dashboard: React.FC = () => {
             <ComposedChart data={daily} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eef0f2" />
               <XAxis dataKey="date" tickFormatter={fmtDay} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} minTickGap={16} />
-              <YAxis yAxisId="money" tickFormatter={shortMoney} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={56} />
+              <YAxis yAxisId="money" tickFormatter={(v: number) => sm(v)} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={56} />
               <YAxis
                 yAxisId="roi"
                 orientation="right"
@@ -770,12 +819,12 @@ export const Dashboard: React.FC = () => {
                 allowDecimals={false}
               />
               <Tooltip
-                labelFormatter={l => `Ngày ${fmtDay(String(l))}`}
+                labelFormatter={l => `${T('Ngày', '日期')} ${fmtDay(String(l))}`}
                 formatter={(v: number, name: string) => (name.startsWith('ROI') ? [v, name] : [formatCurrency(v), name])}
               />
               <Legend wrapperStyle={{ fontSize: 13 }} />
-              <Bar yAxisId="money" dataKey="gmv" name="GMV · 销售额" fill={BLUE} radius={[2, 2, 0, 0]} />
-              <Bar yAxisId="money" dataKey="adCost" name="Chi phí QC · 广告费" fill="#d5dde8" radius={[2, 2, 0, 0]} />
+              <Bar yAxisId="money" dataKey="gmv" name={T('GMV', '销售额')} fill={BLUE} radius={[2, 2, 0, 0]} />
+              <Bar yAxisId="money" dataKey="adCost" name={T('Chi phí QC', '广告费')} fill="#d5dde8" radius={[2, 2, 0, 0]} />
               <Line
                 yAxisId="roi"
                 type="monotone"
@@ -819,22 +868,22 @@ export const Dashboard: React.FC = () => {
                           <div className="h-0.5 bg-[#1d6ae5] rounded" style={{ width: `${share}%` }} />
                         </div>
                       </td>
-                      <td className="py-2 px-2 text-right font-medium text-slate-900 whitespace-nowrap">{shortMoney(s.gmv)}</td>
+                      <td className="py-2 px-2 text-right font-medium text-slate-900 whitespace-nowrap">{sm(s.gmv)}</td>
                       <td className="py-2 px-2 text-right">
                         <Delta value={s.delta} />
                       </td>
-                      <td className="py-2 px-2 text-right text-slate-600 whitespace-nowrap">{shortMoney(s.adCost)}</td>
+                      <td className="py-2 px-2 text-right text-slate-600 whitespace-nowrap">{sm(s.adCost)}</td>
                       <td className={`py-2 px-2 text-right font-semibold ${roiColor(s.roi, s.adCost > 0)}`}>
                         {s.adCost > 0 ? s.roi.toFixed(2) : '—'}
                       </td>
-                      <td className="py-2 pl-2 text-right text-slate-700">{s.orders.toLocaleString('vi-VN')}</td>
+                      <td className="py-2 pl-2 text-right text-slate-700">{s.orders.toLocaleString(lang === 'zh' ? 'zh-CN' : 'vi-VN')}</td>
                     </tr>
                   );
                 })}
                 {storeRows.length === 0 && (
                   <tr>
                     <td colSpan={6} className="py-6 text-center text-slate-400">
-                      Không có dữ liệu trong kỳ này
+                      {T('Không có dữ liệu trong kỳ này', '本期暂无数据')}
                     </td>
                   </tr>
                 )}
@@ -846,7 +895,9 @@ export const Dashboard: React.FC = () => {
               onClick={() => setShowAllStores(v => !v)}
               className="mt-4 text-[13px] text-slate-600 hover:text-slate-900 underline-offset-4 hover:underline"
             >
-              {showAllStores ? 'Thu gọn' : `Xem tất cả ${storeRows.length} cửa hàng`}
+              {showAllStores
+                ? T('Thu gọn', '收起')
+                : T(`Xem tất cả ${storeRows.length} cửa hàng`, `查看全部 ${storeRows.length} 家店铺`)}
             </button>
           )}
         </div>
@@ -872,9 +923,9 @@ export const Dashboard: React.FC = () => {
                   <tr key={h.name} className="border-b last:border-0 hover:bg-slate-50/70">
                     <td className="py-2 pr-2 text-slate-400">{i + 1}</td>
                     <td className="py-2 pr-2 font-medium text-slate-800">{h.name}</td>
-                    <td className="py-2 px-2 text-right font-medium text-slate-900 whitespace-nowrap">{shortMoney(h.gmv)}</td>
+                    <td className="py-2 px-2 text-right font-medium text-slate-900 whitespace-nowrap">{sm(h.gmv)}</td>
                     <td className="py-2 px-2 text-right text-slate-600">{h.hours.toFixed(h.hours < 10 ? 1 : 0)}</td>
-                    <td className="py-2 px-2 text-right text-slate-700 whitespace-nowrap">{shortMoney(h.perHour)}</td>
+                    <td className="py-2 px-2 text-right text-slate-700 whitespace-nowrap">{sm(h.perHour)}</td>
                     <td className={`py-2 px-2 text-right font-semibold ${roiColor(h.roi, h.adCost > 0)}`}>
                       {h.adCost > 0 ? h.roi.toFixed(2) : '—'}
                     </td>
@@ -896,7 +947,7 @@ export const Dashboard: React.FC = () => {
                 {hostRows.length === 0 && (
                   <tr>
                     <td colSpan={7} className="py-6 text-center text-slate-400">
-                      Không có dữ liệu trong kỳ này
+                      {T('Không có dữ liệu trong kỳ này', '本期暂无数据')}
                     </td>
                   </tr>
                 )}
@@ -905,7 +956,9 @@ export const Dashboard: React.FC = () => {
           </div>
           {hostRows.length > 8 && (
             <button onClick={() => setShowAllHosts(v => !v)} className="mt-4 text-[13px] text-slate-600 hover:text-slate-900 underline-offset-4 hover:underline">
-              {showAllHosts ? 'Thu gọn' : `Xem tất cả ${hostRows.length} host`}
+              {showAllHosts
+                ? T('Thu gọn', '收起')
+                : T(`Xem tất cả ${hostRows.length} host`, `查看全部 ${hostRows.length} 位主播`)}
             </button>
           )}
         </div>

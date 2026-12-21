@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
+import { APP_NAME, Lang, pick, setLang, splitLabel, useLang } from '../utils/i18n';
 import { ReportType } from '../types';
 import { getCurrentUserRole, canAccessMenu, isAdmin, getCurrentUserDepartment, loadMenuPermissions } from '../utils/permissionUtils';
 
@@ -16,19 +17,15 @@ const MENU_ITEMS = [
   { id: 'menu_permissions', label: 'Phân Quyền Menu (菜单权限)', path: '/menu-permissions' },
 ];
 
-// Menu labels are stored as "Tiếng Việt (中文)": show the Chinese part on its own lighter line.
-const BiLabel: React.FC<{ text: string }> = ({ text }) => {
-  const m = text.match(/^(.*?)\s*\(([^()]*)\)\s*$/);
-  if (!m) return <span>{text}</span>;
-  return (
-    <span className="flex flex-col leading-tight">
-      <span>{m[1]}</span>
-      <span className="text-[11px] font-normal opacity-60 mt-0.5">{m[2]}</span>
-    </span>
-  );
-};
-
 export const Sidebar: React.FC = () => {
+  const lang = useLang();
+  const T = (vi: string, zh: string) => pick(lang, vi, zh);
+
+  useEffect(() => {
+    document.title = APP_NAME[lang];
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'vi';
+  }, [lang]);
+
   const [permissionsLoaded, setPermissionsLoaded] = useState(false);
   const [menuPermissionsCache, setMenuPermissionsCache] = useState<any>(null);
   const userRole = getCurrentUserRole();
@@ -78,17 +75,33 @@ export const Sidebar: React.FC = () => {
 
   return (
     <aside className="w-64 bg-white border-r border-gray-200 h-screen flex flex-col fixed left-0 top-0 z-50">
-      <div className="h-16 flex flex-col items-center justify-center bg-[#1d6ae5] px-4">
+      <div className="h-14 flex items-center justify-center bg-[#1d6ae5] px-4">
         <h1 className="text-white font-semibold text-[15px] uppercase tracking-[0.12em] leading-tight">
-          Quản lý số liệu KIMEX
+          {APP_NAME[lang]}
         </h1>
-        <p className="text-white/70 text-[11px] tracking-[0.2em] mt-0.5">KIMEX 数据管理</p>
+      </div>
+      <div className="px-4 py-3 border-b border-gray-100">
+        <div className="grid grid-cols-2 rounded-md border border-gray-200 overflow-hidden text-xs">
+          {(['vi', 'zh'] as Lang[]).map(l => (
+            <button
+              key={l}
+              onClick={() => setLang(l)}
+              className={`py-1.5 font-medium transition-colors ${
+                lang === l ? 'bg-[#1d6ae5] text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
+              }`}
+            >
+              {l === 'vi' ? 'Tiếng Việt' : '中文'}
+            </button>
+          ))}
+        </div>
       </div>
       <nav className="flex-1 overflow-y-auto py-4">
         {visibleMenuItems.length === 0 ? (
           <div className="px-6 py-8 text-center">
-            <p className="text-sm text-gray-500 mb-2">Không có menu nào được cấp quyền</p>
-            <p className="text-xs text-gray-400">Vui lòng liên hệ Admin để được cấp quyền truy cập</p>
+            <p className="text-sm text-gray-500 mb-2">{T('Không có menu nào được cấp quyền', '暂无可访问的菜单')}</p>
+            <p className="text-xs text-gray-400">
+              {T('Vui lòng liên hệ Admin để được cấp quyền truy cập', '请联系管理员开通访问权限')}
+            </p>
           </div>
         ) : (
           <ul className="space-y-1">
@@ -103,7 +116,7 @@ export const Sidebar: React.FC = () => {
                   }`
                 }
               >
-                <BiLabel text={item.label} />
+                <span>{splitLabel(item.label, lang)}</span>
               </NavLink>
             </li>
           ))}
@@ -112,9 +125,7 @@ export const Sidebar: React.FC = () => {
       </nav>
       <div className="p-4 border-t border-gray-200 bg-gray-50">
         <div className="mb-2">
-          <p className="text-xs text-gray-500 font-bold uppercase">
-            Người dùng <span className="ml-1 font-normal normal-case text-gray-400">用户</span>
-          </p>
+          <p className="text-xs text-gray-500 font-bold uppercase">{T('Người dùng', '用户')}</p>
           <p className="text-sm font-medium text-gray-800 truncate">{localStorage.getItem('currentUser') || 'Unknown'}</p>
         </div>
         <button
@@ -128,10 +139,10 @@ export const Sidebar: React.FC = () => {
           }}
           className="w-full text-xs text-[#1d6ae5] hover:text-[#1d6ae5] font-medium py-1 text-left"
         >
-          Đăng xuất <span className="ml-1 font-normal text-gray-400">登出</span>
+          {T('Đăng xuất', '退出登录')}
         </button>
         <div className="text-xs text-gray-400 text-center mt-2 pt-2 border-t border-gray-200">
-          © {new Date().getFullYear()} Quản lý số liệu KIMEX · KIMEX 数据管理
+          © {new Date().getFullYear()} {APP_NAME[lang]}
         </div>
       </div>
     </aside>
