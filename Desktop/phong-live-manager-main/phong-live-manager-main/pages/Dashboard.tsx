@@ -12,8 +12,9 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { fetchLiveReports, fetchPersonnel, fetchStores } from '../services/dataService';
-import { LiveReport, Personnel, Store } from '../types';
+import { fetchKolCollabs, fetchLiveReports, fetchPersonnel, fetchStores, fetchVideoMetrics } from '../services/dataService';
+import { KolCollab, LiveReport, Personnel, Store, VideoMetric } from '../types';
+import { computeDuplicates } from './BDKol';
 import { formatCurrency, matchNames } from '../utils/formatUtils';
 import { Lang, pick, useLang } from '../utils/i18n';
 import {
@@ -283,6 +284,8 @@ export const Dashboard: React.FC = () => {
   const sm = (v: number) => shortMoney(v, lang);
   const [stores, setStores] = useState<Store[]>([]);
   const [reports, setReports] = useState<LiveReport[]>([]);
+  const [kols, setKols] = useState<KolCollab[]>([]);
+  const [videos, setVideos] = useState<VideoMetric[]>([]);
   const [personnel, setPersonnel] = useState<Personnel[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
@@ -330,6 +333,15 @@ export const Dashboard: React.FC = () => {
       setStores(filteredStores.filter(s => s.id !== 'all'));
       setReports(filteredReports.filter(r => r && r.date));
       setPersonnel(filteredPersonnel);
+      // Revenue by team (admin only): KOL/KOC entries from Team BD and video sales from Team Media.
+      if (isAdmin()) {
+        const [k, v] = await Promise.all([
+          fetchKolCollabs().catch(() => [] as KolCollab[]),
+          fetchVideoMetrics().catch(() => [] as VideoMetric[]),
+        ]);
+        setKols(k);
+        setVideos(v);
+      }
       setLoadedAt(new Date());
     } catch (error) {
       console.error('Error loading data:', error);
@@ -368,6 +380,43 @@ export const Dashboard: React.FC = () => {
   const prev = useMemo(() => byStore.filter(r => inRange(r, prevRange)), [byStore, prevRange]);
 
   const curAgg = useMemo(() => sumAgg(cur), [cur]);
+
+  // ---- Revenue by team ----
+  // Live (own stores) and Partners come from live sessions; BD from KOL/KOC entries
+  // (red duplicates excluded, dated by last update); Media from video sales (upload date).
+  const teamRevenue = useMemo(() => {
+    const partnerStore = new Set(stores.filter(s => s.storeType === 'partner').map(s => s.id));
+    const kolDup = computeDuplicates(kols);
+    const storeOk = (id?: string) => selectedStore === 'all' || id === selectedStore;
+    const sumFor = (rg: { from: string; to: string }) => {
+      const t = { live: 0, partner: 0, bd: 0, media: 0 };
+      reports.forEach(r => {
+        if (!storeOk(r.channelId) || !inRange(r, rg)) return;
+        if (partnerStore.has(r.channelId)) t.partner += num(r.gmv);
+        else t.live += num(r.gmv);
+      });
+      kols.forEach(k => {
+        if (!k.id || kolDup.get(k.id)?.level === 'red' || !storeOk(k.storeId)) return;
+        const d = (k.updatedAt || k.createdAt || '').slice(0, 10);
+        if (d >= rg.from && d <= rg.to) t.bd += num(k.gmv);
+      });
+      videos.forEach(v => {
+        const d = (v.uploadDate || '').slice(0, 10);
+        if (storeOk(v.storeId) && d >= rg.from && d <= rg.to) t.media += num(v.sales);
+      });
+      return t;
+    };
+    const c = sumFor(range);
+    const p = sumFor(prevRange);
+    const total = c.live + c.partner + c.bd + c.media;
+    const rows = [
+      { key: 'live', vi: 'Team Live', zh: '直播团队', color: '#1d6ae5', cur: c.live, prev: p.live },
+      { key: 'partner', vi: 'Đối tác', zh: '合作伙伴', color: '#9cc0f5', cur: c.partner, prev: p.partner },
+      { key: 'bd', vi: 'Team BD (KOL/KOC)', zh: 'BD团队（达人）', color: '#e0a526', cur: c.bd, prev: p.bd },
+      { key: 'media', vi: 'Team Media (Video)', zh: '媒体团队（视频）', color: '#0f9f8f', cur: c.media, prev: p.media },
+    ].map(x => ({ ...x, pct: total > 0 ? (x.cur / total) * 100 : 0 }));
+    return { rows, total };
+  }, [reports, kols, videos, stores, selectedStore, range, prevRange]);
   const prevAgg = useMemo(() => sumAgg(prev), [prev]);
 
   // Daily series for the selected period (every day present, even with no sessions).
@@ -735,6 +784,45 @@ export const Dashboard: React.FC = () => {
           color={BLUE}
         />
       </div>
+
+      {/* ===== Revenue by team (admin) ===== */}
+      {isAdmin() && (
+        <div className="bg-white border border-slate-200 rounded-lg p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-[15px] font-semibold text-slate-900">{T('Doanh thu theo team', '各团队销售额')}</h3>
+            <span className="text-sm text-slate-500 tabular-nums">
+              {T('Tổng', '合计')} <b className="text-slate-900 font-semibold">{formatCurrency(teamRevenue.total)}</b>
+            </span>
+          </div>
+          {teamRevenue.total > 0 ? (
+            <>
+              <div className="flex h-3 rounded-full overflow-hidden bg-slate-100 mt-4">
+                {teamRevenue.rows
+                  .filter(x => x.pct > 0)
+                  .map(x => (
+                    <div key={x.key} style={{ width: `${x.pct}%`, background: x.color }} title={`${T(x.vi, x.zh)} ${x.pct.toFixed(1)}%`} />
+                  ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mt-5">
+                {teamRevenue.rows.map(x => (
+                  <div key={x.key} className="border-l-2 pl-3" style={{ borderColor: x.color }}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm text-slate-600">{T(x.vi, x.zh)}</span>
+                      <Delta value={pctChange(x.cur, x.prev)} />
+                    </div>
+                    <div className="flex items-baseline gap-2 mt-1">
+                      <span className="text-2xl font-semibold text-slate-900 tabular-nums">{x.pct.toFixed(1)}%</span>
+                      <span className="text-sm text-slate-500 tabular-nums">{sm(x.cur)} ₫</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-slate-500 mt-4">{T('Không có doanh thu trong kỳ này.', '本期暂无销售额。')}</p>
+          )}
+        </div>
+      )}
 
       {/* ===== KPI progress + Alerts ===== */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
