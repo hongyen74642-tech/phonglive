@@ -810,7 +810,7 @@ export const LiveReportDetail: React.FC = () => {
       {/* Detailed Table */}
       <div className="bg-white rounded shadow-sm border border-gray-200 overflow-hidden">
         <div className="p-4 border-b border-gray-200 bg-gray-50">
-          <h3 className="text-lg font-bold text-gray-800">Bảng Chi Tiết (详细表格) ({filteredData.length} bản ghi (条记录))</h3>
+          <h3 className="text-lg font-bold text-gray-800"><span>Bảng Chi Tiết (详细表格)</span> <span className="text-sm font-normal text-gray-500">· {filteredData.length} <span>bản ghi (条记录)</span></span></h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-center">

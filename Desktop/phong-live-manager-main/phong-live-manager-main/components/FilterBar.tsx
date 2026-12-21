@@ -94,7 +94,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <label className="text-xs text-gray-600 mb-1 block">Tìm kiếm (搜索):</label>
             <input
               type="text"
-              placeholder="Tìm kiếm tổng..."
+              placeholder="Tìm kiếm… (搜索…)"
               value={searchText}
               onChange={handleSearch}
               className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-brand-navy focus:ring-1 focus:ring-brand-navy"
@@ -236,7 +236,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         <div className="flex-1 min-w-[200px]">
           <input
             type="text"
-            placeholder="Tìm kiếm tổng (tất cả các giá trị trong bảng)... (搜索全部 (表格中的所有值)...)"
+            placeholder="Tìm kiếm trong bảng… (在表格中搜索…)"
             value={searchText}
             onChange={handleSearch}
             className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-brand-navy focus:ring-1 focus:ring-brand-navy"

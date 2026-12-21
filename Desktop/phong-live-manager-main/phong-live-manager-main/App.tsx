@@ -14,6 +14,7 @@ import { LiveReportDetail } from './pages/LiveReportDetail';
 import { MenuPermissions } from './pages/MenuPermissions';
 import { Products } from './pages/Products';
 import { BDKol } from './pages/BDKol';
+import { AutoTranslate } from './components/AutoTranslate';
 
 const ProtectedLayout: React.FC = () => {
   const user = localStorage.getItem('currentUser');
@@ -34,6 +35,7 @@ const ProtectedLayout: React.FC = () => {
 const App: React.FC = () => {
   return (
     <Router>
+      <AutoTranslate />
       <Routes>
         <Route path="/login" element={<Login />} />
 

@@ -327,15 +327,15 @@ export const SalaryReport: React.FC = () => {
         <div className="flex flex-wrap gap-4">
           <div className="flex items-center gap-2">
             <div className="w-4 h-4 rounded bg-green-100 border-2 border-green-300"></div>
-            <span className="text-sm text-gray-700">Xanh: Tốt (绿色: 良好) - KPI ≥ {kpiGreenThreshold}% | Lương: GMV &gt; {gmvPerSalaryGreen}tr/1tr lương</span>
+            <span className="text-sm text-gray-700"><span>Xanh: Tốt (绿色: 良好)</span> - KPI ≥ {kpiGreenThreshold}% | Lương: GMV &gt; {gmvPerSalaryGreen}tr/1tr lương</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="w-4 h-4 rounded bg-yellow-100 border-2 border-yellow-300"></div>
-            <span className="text-sm text-gray-700">Vàng: Hòa vốn (黄色: 盈亏平衡) - KPI ≥ {kpiYellowThreshold}% | Lương: GMV ≥ {gmvPerSalaryYellow}tr/1tr lương</span>
+            <span className="text-sm text-gray-700"><span>Vàng: Hòa vốn (黄色: 盈亏平衡)</span> - KPI ≥ {kpiYellowThreshold}% | Lương: GMV ≥ {gmvPerSalaryYellow}tr/1tr lương</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="w-4 h-4 rounded bg-red-100 border-2 border-red-300"></div>
-            <span className="text-sm text-gray-700">Đỏ: Báo động (红色: 警告) - KPI &lt; {kpiYellowThreshold}% | Lương: GMV &lt; {gmvPerSalaryYellow}tr/1tr lương</span>
+            <span className="text-sm text-gray-700"><span>Đỏ: Báo động (红色: 警告)</span> - KPI &lt; {kpiYellowThreshold}% | Lương: GMV &lt; {gmvPerSalaryYellow}tr/1tr lương</span>
           </div>
         </div>
       </div>

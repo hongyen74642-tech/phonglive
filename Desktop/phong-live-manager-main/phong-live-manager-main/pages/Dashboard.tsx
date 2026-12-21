@@ -602,7 +602,7 @@ export const Dashboard: React.FC = () => {
   const visibleHosts = showAllHosts ? hostRows : hostRows.slice(0, 8);
 
   return (
-    <div className="p-4 md:p-8 bg-[#f4f7fc] min-h-screen font-sans space-y-6 text-slate-800">
+    <div data-no-translate className="p-4 md:p-8 bg-[#f4f7fc] min-h-screen font-sans space-y-6 text-slate-800">
       {/* ===== Header ===== */}
       <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3">
         <div>

@@ -139,7 +139,7 @@ export const Products: React.FC = () => {
     p.salePrice && p.salePrice > 0 ? ((p.salePrice - p.costPrice) / p.salePrice) * 100 : null;
 
   return (
-    <div className="p-4 md:p-8 bg-[#f4f7fc] min-h-screen space-y-6 text-slate-800">
+    <div data-no-translate className="p-4 md:p-8 bg-[#f4f7fc] min-h-screen space-y-6 text-slate-800">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
         <div>
           <p className="text-[11px] uppercase tracking-[0.2em] text-[#1d6ae5] font-semibold">
