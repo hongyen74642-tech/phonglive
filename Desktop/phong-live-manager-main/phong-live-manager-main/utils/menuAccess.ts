@@ -80,7 +80,7 @@ export const useMenuAccess = () => {
         ? fetchPersonnel()
             .then(list => {
               const me = list.find(p => p.id === userId);
-              if (me) setPersonalMenus(me.allowedMenuIds);
+              if (me) setPersonalMenus(me.visibleMenuIds);
             })
             .catch(() => undefined)
         : Promise.resolve(),

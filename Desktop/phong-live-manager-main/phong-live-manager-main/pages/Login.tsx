@@ -39,7 +39,7 @@ export const Login: React.FC = () => {
                     localStorage.setItem('currentUserRole', roleToStore);
                     localStorage.setItem('currentUserDepartment', user.department || '');
                     localStorage.setItem('currentUserPosition', user.position || '');
-                    setPersonalMenus(user.allowedMenuIds);
+                    setPersonalMenus(user.visibleMenuIds);
                     navigate('/');
                     window.location.reload();
                     return;

@@ -74,7 +74,8 @@ export interface Personnel {
   monthlySalary?: Record<string, number>; // Lương cứng theo từng tháng (key: YYYY-MM, value: lương)
   monthlyKPI?: Record<string, number>; // KPI theo từng tháng (key: YYYY-MM, value: KPI target)
   weeklyKPI?: Record<string, number>; // KPI theo từng tuần (key: YYYY-WW, value: KPI target)
-  allowedMenuIds?: string[]; // Danh sách menu items mà nhân sự này có thể xem (override menu-level permissions)
+  allowedMenuIds?: string[]; // (cũ) danh sách menu từ giao diện trước đây – không còn được dùng để phân quyền
+  visibleMenuIds?: string[]; // Các mục người này được xem, tích ở trang Nhân sự (rỗng = theo Phân quyền menu)
 }
 
 export interface KPIAssignment {
