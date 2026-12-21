@@ -382,18 +382,15 @@ export const Dashboard: React.FC = () => {
   const curAgg = useMemo(() => sumAgg(cur), [cur]);
 
   // ---- Revenue by team ----
-  // Live (own stores) and Partners come from live sessions; BD from KOL/KOC entries
+  // Live comes from all live sessions; BD from KOL/KOC entries
   // (red duplicates excluded, dated by last update); Media from video sales (upload date).
   const teamRevenue = useMemo(() => {
-    const partnerStore = new Set(stores.filter(s => s.storeType === 'partner').map(s => s.id));
     const kolDup = computeDuplicates(kols);
     const storeOk = (id?: string) => selectedStore === 'all' || id === selectedStore;
     const sumFor = (rg: { from: string; to: string }) => {
-      const t = { live: 0, partner: 0, bd: 0, media: 0 };
+      const t = { live: 0, bd: 0, media: 0 };
       reports.forEach(r => {
-        if (!storeOk(r.channelId) || !inRange(r, rg)) return;
-        if (partnerStore.has(r.channelId)) t.partner += num(r.gmv);
-        else t.live += num(r.gmv);
+        if (storeOk(r.channelId) && inRange(r, rg)) t.live += num(r.gmv);
       });
       kols.forEach(k => {
         if (!k.id || kolDup.get(k.id)?.level === 'red' || !storeOk(k.storeId)) return;
@@ -408,15 +405,14 @@ export const Dashboard: React.FC = () => {
     };
     const c = sumFor(range);
     const p = sumFor(prevRange);
-    const total = c.live + c.partner + c.bd + c.media;
+    const total = c.live + c.bd + c.media;
     const rows = [
       { key: 'live', vi: 'Team Live', zh: '直播团队', color: '#1d6ae5', cur: c.live, prev: p.live },
-      { key: 'partner', vi: 'Đối tác', zh: '合作伙伴', color: '#9cc0f5', cur: c.partner, prev: p.partner },
       { key: 'bd', vi: 'Team BD (KOL/KOC)', zh: 'BD团队（达人）', color: '#e0a526', cur: c.bd, prev: p.bd },
       { key: 'media', vi: 'Team Media (Video)', zh: '媒体团队（视频）', color: '#0f9f8f', cur: c.media, prev: p.media },
     ].map(x => ({ ...x, pct: total > 0 ? (x.cur / total) * 100 : 0 }));
     return { rows, total };
-  }, [reports, kols, videos, stores, selectedStore, range, prevRange]);
+  }, [reports, kols, videos, selectedStore, range, prevRange]);
   const prevAgg = useMemo(() => sumAgg(prev), [prev]);
 
   // Daily series for the selected period (every day present, even with no sessions).
@@ -803,7 +799,7 @@ export const Dashboard: React.FC = () => {
                     <div key={x.key} style={{ width: `${x.pct}%`, background: x.color }} title={`${T(x.vi, x.zh)} ${x.pct.toFixed(1)}%`} />
                   ))}
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mt-5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-5">
                 {teamRevenue.rows.map(x => (
                   <div key={x.key} className="border-l-2 pl-3" style={{ borderColor: x.color }}>
                     <div className="flex items-center justify-between gap-2">
