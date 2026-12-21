@@ -659,3 +659,50 @@ export const savePerformanceReview = async (review: { month: string; personId: s
   if (!response.ok) throw new Error('Không lưu được điểm hiệu suất');
   return await response.json();
 };
+
+// --- SHOP DATA uploaded from TikTok Shop files (orders, affiliate videos) ---
+// shop_orders/{YYYY-MM}/{storeId}/{orderId_skuId}   (no buyer data)
+// affiliate_videos/{YYYY-MM}/{storeId}/{period_videoId_productId}
+// shop_products/{skuId} = product name
+// shop_uploads/{id} = upload history
+
+const patchInChunks = async (path: string, records: Record<string, unknown>, size = 2500) => {
+  const keys = Object.keys(records);
+  for (let i = 0; i < keys.length; i += size) {
+    const part: Record<string, unknown> = {};
+    keys.slice(i, i + size).forEach(k => (part[k] = records[k]));
+    const res = await fetch(`${FIREBASE_URL}/${path}.json`, {
+      method: 'PATCH',
+      body: JSON.stringify(part),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!res.ok) throw new Error('Lưu dữ liệu không thành công');
+  }
+};
+
+export const saveShopOrders = (month: string, storeId: string, lines: Record<string, unknown>) =>
+  patchInChunks(`shop_orders/${month}/${storeId}`, lines);
+export const saveShopProducts = (products: Record<string, string>) => patchInChunks('shop_products', products, 5000);
+export const saveAffiliateVideos = (month: string, storeId: string, videos: Record<string, unknown>) =>
+  patchInChunks(`affiliate_videos/${month}/${storeId}`, videos);
+
+const getJson = async (path: string) => {
+  const res = await fetch(`${FIREBASE_URL}/${path}.json`);
+  if (!res.ok) throw new Error('Không tải được dữ liệu');
+  return (await res.json()) || {};
+};
+export const fetchShopOrders = (month: string): Promise<Record<string, Record<string, any>>> => getJson(`shop_orders/${month}`);
+export const fetchAffiliateVideos = (month: string): Promise<Record<string, Record<string, any>>> => getJson(`affiliate_videos/${month}`);
+export const fetchShopProducts = (): Promise<Record<string, string>> => getJson('shop_products');
+
+export const logShopUpload = async (entry: Record<string, unknown>) => {
+  await fetch(`${FIREBASE_URL}/shop_uploads.json`, {
+    method: 'POST',
+    body: JSON.stringify({ ...entry, at: new Date().toISOString() }),
+    headers: { 'Content-Type': 'application/json' },
+  });
+};
+export const fetchShopUploads = async (): Promise<any[]> => {
+  const d = await getJson('shop_uploads');
+  return Object.keys(d).map(k => ({ ...d[k], id: k })).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+};

@@ -6,6 +6,7 @@ import { canAccessMenu, getCurrentUserDepartment, getCurrentUserRole, isAdmin, l
 // One list of menu items for the sidebar, the route guard, Personnel and Menu Permissions.
 export const MENU_ITEMS: { id: string; label: string; path: string; adminOnly?: boolean }[] = [
   { id: ReportType.DASHBOARD, label: 'Dashboard (仪表板)', path: '/' },
+  { id: 'monthly_summary', label: 'Tổng kết tháng (月度汇总)', path: '/tong-ket-thang' },
   { id: ReportType.LIVE_ADS, label: 'Quản lý Live (直播管理)', path: '/live-reports' },
   { id: 'live_report_detail', label: 'Chi tiết Báo Cáo Live (直播报告详情)', path: '/live-report-detail' },
   { id: ReportType.VIDEO_PARAM, label: 'Quản lý Video & KPI (视频和KPI管理)', path: '/video-report' },
