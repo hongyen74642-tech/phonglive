@@ -53,6 +53,65 @@ const num = (v: unknown) => Number(v) || 0;
 
 type Period = 'all' | 'today' | '7d' | 'month';
 
+// --- Duplicate check: KOC/KOL ID + store + product ---
+// red   = same ID, same store and same product as an earlier entry → not counted (the first entry keeps the credit)
+// green = same ID with the same store OR the same product (the third differs) → counted, flagged
+export type DupLevel = 'red' | 'green';
+export interface DupInfo {
+  level: DupLevel;
+  first?: KolCollab; // red: the earlier entry that keeps the credit
+  reason?: 'store' | 'product' | 'both';
+}
+const norm = (v?: string) =>
+  (v || '').toString().trim().toLowerCase().replace(/^@/, '').replace(/\s+/g, ' ');
+const byEntryOrder = (a: KolCollab, b: KolCollab) =>
+  (a.createdAt || '').localeCompare(b.createdAt || '') || (a.id || '').localeCompare(b.id || '');
+
+export const computeDuplicates = (all: KolCollab[]): Map<string, DupInfo> => {
+  const info = new Map<string, DupInfo>();
+  const sorted = [...all].sort(byEntryOrder);
+  const firstOf3 = new Map<string, KolCollab>();
+  sorted.forEach(r => {
+    const id = norm(r.creatorId);
+    const st = r.storeId || '';
+    const pr = norm(r.productName);
+    if (!id || !st || !pr || !r.id) return;
+    const k = `${id}|${st}|${pr}`;
+    const first = firstOf3.get(k);
+    if (first) info.set(r.id, { level: 'red', first });
+    else firstOf3.set(k, r);
+  });
+  // Green among the entries that are counted
+  const productsByIdStore = new Map<string, Set<string>>();
+  const storesByIdProduct = new Map<string, Set<string>>();
+  const counted = sorted.filter(r => r.id && info.get(r.id)?.level !== 'red');
+  counted.forEach(r => {
+    const id = norm(r.creatorId);
+    if (!id) return;
+    if (r.storeId) {
+      const k = `${id}|${r.storeId}`;
+      if (!productsByIdStore.has(k)) productsByIdStore.set(k, new Set());
+      productsByIdStore.get(k)!.add(norm(r.productName));
+    }
+    if (norm(r.productName)) {
+      const k = `${id}|${norm(r.productName)}`;
+      if (!storesByIdProduct.has(k)) storesByIdProduct.set(k, new Set());
+      storesByIdProduct.get(k)!.add(r.storeId || '');
+    }
+  });
+  counted.forEach(r => {
+    const id = norm(r.creatorId);
+    if (!id || !r.id) return;
+    const sameStore = !!r.storeId && (productsByIdStore.get(`${id}|${r.storeId}`)?.size || 0) > 1;
+    const sameProduct = !!norm(r.productName) && (storesByIdProduct.get(`${id}|${norm(r.productName)}`)?.size || 0) > 1;
+    if (sameStore || sameProduct)
+      info.set(r.id, { level: 'green', reason: sameStore && sameProduct ? 'both' : sameStore ? 'store' : 'product' });
+  });
+  return info;
+};
+
+const REPORTER_KEY = 'bdReporterName';
+
 const emptyForm = (staff: string): Omit<KolCollab, 'id'> => ({
   staffName: staff,
   creatorId: '',
@@ -84,7 +143,23 @@ export const BDKol: React.FC = () => {
   const admin = isAdmin();
   const me = getCurrentUserName() || '';
 
-  const [items, setItems] = useState<KolCollab[]>([]);
+  const [allItems, setAllItems] = useState<KolCollab[]>([]);
+  // Who is filling in the report (must be chosen before adding). Remembered in this browser.
+  const [reporter, setReporterState] = useState<string>(() => {
+    try {
+      return localStorage.getItem(REPORTER_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const setReporter = (name: string) => {
+    setReporterState(name);
+    try {
+      localStorage.setItem(REPORTER_KEY, name);
+    } catch {
+      /* ignore */
+    }
+  };
   const [stores, setStores] = useState<Store[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [personnel, setPersonnel] = useState<Personnel[]>([]);
@@ -93,7 +168,7 @@ export const BDKol: React.FC = () => {
 
   const [period, setPeriod] = useState<Period>('all');
   const [staffFilter, setStaffFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | KolStatus | 'negotiate'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | KolStatus | 'negotiate' | 'dup'>('all');
   const [storeFilter, setStoreFilter] = useState('all');
   const [search, setSearch] = useState('');
 
@@ -112,7 +187,7 @@ export const BDKol: React.FC = () => {
         fetchPersonnel().catch(() => [] as Personnel[]),
       ]);
       // Admin sees the whole team; a BD staff member sees the creators they handle.
-      setItems(admin ? k : k.filter(x => matchNames(x.staffName, me)));
+      setAllItems(k);
       setStores(st.filter(s => s.id !== 'all'));
       setProducts(pr);
       setPersonnel(pe);
@@ -126,6 +201,14 @@ export const BDKol: React.FC = () => {
     load();
   }, []);
 
+  // Duplicates are checked against everyone's entries, then each person sees their own (admin sees all).
+  const dup = useMemo(() => computeDuplicates(allItems), [allItems]);
+  const isRed = (i: KolCollab) => !!i.id && dup.get(i.id)?.level === 'red';
+  const items = useMemo(
+    () => (admin ? allItems : allItems.filter(x => matchNames(x.staffName, reporter || me))),
+    [allItems, admin, reporter, me]
+  );
+
   const storeName = (id?: string) => stores.find(s => s.id === id)?.name || '—';
   const today = ymd(new Date());
 
@@ -136,6 +219,14 @@ export const BDKol: React.FC = () => {
     if (me) names.add(me);
     return [...names].sort((a, b) => a.localeCompare(b, 'vi'));
   }, [personnel, items, me]);
+
+  const reporterOptions = useMemo(() => {
+    const bd = personnel
+      .filter(p => /\bBD\b|KOL|KOC/i.test(`${p.department || ''} ${p.position || ''}`))
+      .map(p => p.fullName.trim())
+      .filter(Boolean);
+    return bd.length ? [...new Set(bd)].sort((a, b) => a.localeCompare(b, 'vi')) : staffOptions;
+  }, [personnel, staffOptions]);
 
   const inPeriod = (i: KolCollab) => {
     if (period === 'all') return true;
@@ -165,7 +256,13 @@ export const BDKol: React.FC = () => {
     const q = search.trim().toLowerCase();
     return scoped
       .filter(i =>
-        statusFilter === 'all' ? true : statusFilter === 'negotiate' ? !!i.needsNegotiation : i.status === statusFilter
+        statusFilter === 'all'
+          ? true
+          : statusFilter === 'negotiate'
+            ? !!i.needsNegotiation && !isRed(i)
+            : statusFilter === 'dup'
+              ? isRed(i)
+              : i.status === statusFilter && !isRed(i)
       )
       .filter(
         i =>
@@ -174,39 +271,42 @@ export const BDKol: React.FC = () => {
             .some(v => (v || '').toLowerCase().includes(q))
       )
       .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-  }, [scoped, statusFilter, search]);
+  }, [scoped, statusFilter, search, dup]);
+
+  // Everything below counts only valid entries: red duplicates are left out.
+  const counted = useMemo(() => scoped.filter(i => !isRed(i)), [scoped, dup]);
 
   const counts = useMemo(() => {
-    const c: Record<string, number> = { total: scoped.length, negotiate: 0 };
+    const c: Record<string, number> = { total: counted.length, negotiate: 0, dup: scoped.length - counted.length };
     STATUSES.forEach(s => (c[s.key] = 0));
-    scoped.forEach(i => {
+    counted.forEach(i => {
       c[i.status] = (c[i.status] || 0) + 1;
       if (i.needsNegotiation) c.negotiate += 1;
     });
     return c;
-  }, [scoped]);
+  }, [scoped, counted]);
 
   const totals = useMemo(
     () => ({
-      orders: scoped.reduce((s, i) => s + num(i.orders), 0),
-      gmv: scoped.reduce((s, i) => s + num(i.gmv), 0),
-      cost: scoped.reduce((s, i) => s + num(i.price), 0),
+      orders: counted.reduce((s, i) => s + num(i.orders), 0),
+      gmv: counted.reduce((s, i) => s + num(i.gmv), 0),
+      cost: counted.reduce((s, i) => s + num(i.price), 0),
     }),
-    [scoped]
+    [counted]
   );
 
   // Daily to-do: follow-ups due today or overdue, for creators still in progress.
   const todo = useMemo(
     () =>
-      scoped
+      counted
         .filter(i => i.nextActionDate && i.nextActionDate <= today && i.status !== 'rejected')
         .sort((a, b) => (a.nextActionDate || '').localeCompare(b.nextActionDate || '')),
-    [scoped, today]
+    [counted, today]
   );
 
   const byStaff = useMemo(() => {
     const m: Record<string, { name: string; total: number; gmv: number; orders: number } & Record<KolStatus, number>> = {};
-    scoped.forEach(i => {
+    counted.forEach(i => {
       const name = (i.staffName || '—').trim();
       if (!m[name])
         m[name] = { name, total: 0, gmv: 0, orders: 0, contacted: 0, sample_sent: 0, video_posted: 0, has_orders: 0, rejected: 0 };
@@ -216,14 +316,36 @@ export const BDKol: React.FC = () => {
       m[name].orders += num(i.orders);
     });
     return Object.values(m).sort((a, b) => b.total - a.total);
-  }, [scoped]);
+  }, [counted]);
 
   /* ---------------- actions ---------------- */
 
   const openNew = () => {
-    setForm(emptyForm(admin ? '' : me));
+    if (!reporter) return;
+    setForm(emptyForm(reporter));
     setEditingId(null);
   };
+
+  // Live duplicate check for the form: compare with entries made before this one.
+  const formDup = useMemo((): { level: DupLevel; other: KolCollab; reason?: string } | null => {
+    if (!form) return null;
+    const id = norm(form.creatorId);
+    const st = form.storeId || '';
+    const pr = norm(form.productName);
+    if (!id) return null;
+    const self = editingId ? allItems.find(x => x.id === editingId) : undefined;
+    const earlier = allItems.filter(
+      x => x.id !== editingId && (!self || byEntryOrder(x, self) < 0) && norm(x.creatorId) === id
+    );
+    const exact = st && pr ? earlier.find(x => x.storeId === st && norm(x.productName) === pr) : undefined;
+    if (exact) return { level: 'red', other: exact };
+    const others = allItems.filter(x => x.id !== editingId && norm(x.creatorId) === id && !isRed(x));
+    const sameStore = st ? others.find(x => x.storeId === st) : undefined;
+    if (sameStore) return { level: 'green', other: sameStore, reason: 'store' };
+    const sameProduct = pr ? others.find(x => norm(x.productName) === pr) : undefined;
+    if (sameProduct) return { level: 'green', other: sameProduct, reason: 'product' };
+    return null;
+  }, [form, allItems, editingId, dup]);
   const openEdit = (i: KolCollab) => {
     const { id, createdAt, updatedAt, ...rest } = i;
     setForm({ ...emptyForm(i.staffName), ...rest });
@@ -234,7 +356,12 @@ export const BDKol: React.FC = () => {
     if (!form) return;
     setSaving(true);
     try {
-      const data = { ...form, creatorId: form.creatorId.trim(), creatorName: form.creatorName.trim() };
+      const data = {
+        ...form,
+        creatorId: form.creatorId.trim().replace(/^@/, ''),
+        creatorName: form.creatorName.trim(),
+        productName: (form.productName || '').trim(),
+      };
       if (editingId) await updateKolCollab(editingId, data);
       else await createKolCollab(data);
       setForm(null);
@@ -247,7 +374,7 @@ export const BDKol: React.FC = () => {
   };
   const quickStatus = async (i: KolCollab, status: KolStatus) => {
     if (!i.id) return;
-    setItems(list => list.map(x => (x.id === i.id ? { ...x, status, updatedAt: new Date().toISOString() } : x)));
+    setAllItems(list => list.map(x => (x.id === i.id ? { ...x, status, updatedAt: new Date().toISOString() } : x)));
     try {
       await updateKolCollab(i.id, { status });
     } catch {
@@ -269,6 +396,11 @@ export const BDKol: React.FC = () => {
     exportToExcel(
       filtered.map(i => ({
         [T('Nhân viên', '员工')]: i.staffName,
+        [T('Kiểm tra trùng', '重复检查')]: isRed(i)
+          ? T('Trùng 3/3 – không tính', '三项重复 – 不计入')
+          : i.id && dup.get(i.id)?.level === 'green'
+            ? T('Trùng 2/3', '两项重复')
+            : '',
         [T('ID KOC/KOL', '达人ID')]: i.creatorId,
         [T('Tên KOC/KOL', '达人名称')]: i.creatorName,
         [T('Loại', '类型')]: i.creatorType || '',
@@ -311,10 +443,41 @@ export const BDKol: React.FC = () => {
           <button onClick={exportExcel} className="border border-slate-300 rounded-md px-3 py-2 text-sm bg-white hover:bg-slate-50">
             {T('Xuất Excel', '导出Excel')}
           </button>
-          <button onClick={openNew} className="rounded-md px-4 py-2 text-sm bg-[#1d6ae5] text-white hover:bg-[#1659c4]">
+          <button
+            onClick={openNew}
+            disabled={!reporter}
+            title={!reporter ? T('Chọn tên của bạn trước', '请先选择您的姓名') : undefined}
+            className="rounded-md px-4 py-2 text-sm bg-[#1d6ae5] text-white hover:bg-[#1659c4] disabled:bg-slate-300 disabled:cursor-not-allowed"
+          >
             + {T('Thêm KOL/KOC', '新增达人')}
           </button>
         </div>
+      </div>
+
+      {/* Reporter: must be chosen before entering data */}
+      <div
+        className={`flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 ${
+          reporter ? 'bg-white border-slate-200' : 'bg-amber-50 border-amber-300'
+        }`}
+      >
+        <span className="text-sm font-medium text-slate-800">{T('Bạn là ai?', '您是谁？')}</span>
+        <select
+          value={reporter}
+          onChange={e => setReporter(e.target.value)}
+          className={`border rounded-md px-3 py-2 text-sm bg-white min-w-[220px] ${reporter ? 'border-slate-300' : 'border-amber-400'}`}
+        >
+          <option value="">{T('— Chọn tên của bạn —', '— 选择您的姓名 —')}</option>
+          {reporterOptions.map(n => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+        <span className="text-sm text-slate-500">
+          {reporter
+            ? T(`Báo cáo bạn nhập sẽ ghi tên ${reporter}.`, `您录入的报告将记在 ${reporter} 名下。`)
+            : T('Chọn tên trước khi nhập báo cáo.', '录入报告前请先选择姓名。')}
+        </span>
       </div>
 
       {/* Filters */}
@@ -372,11 +535,12 @@ export const BDKol: React.FC = () => {
       ) : (
         <>
           {/* Status funnel */}
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-9 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-5 xl:grid-cols-10 gap-3">
             {[
               { key: 'all', label: T('Tổng KOL/KOC', '达人总数'), value: counts.total, dot: 'bg-slate-800' },
               ...STATUSES.map(s => ({ key: s.key, label: pick(lang, s.vi, s.zh), value: counts[s.key] || 0, dot: s.dot })),
               { key: 'negotiate', label: T('Cần thương lượng', '需谈判'), value: counts.negotiate, dot: 'bg-[#e0a526]' },
+              { key: 'dup', label: T('Trùng – không tính', '重复 – 不计入'), value: counts.dup, dot: 'bg-rose-600' },
             ].map(c => (
               <button
                 key={c.key}
@@ -394,7 +558,15 @@ export const BDKol: React.FC = () => {
             ))}
             <div className="bg-white border border-slate-200 rounded-lg p-4">
               <p className="text-[11px] text-slate-500">{T('Doanh thu từ KOL/KOC', '达人带货销售额')}</p>
-              <p className="text-base font-semibold text-slate-900 tabular-nums mt-1 break-all">{formatCurrency(totals.gmv)}</p>
+              <p className="text-xl font-semibold text-slate-900 tabular-nums mt-1 whitespace-nowrap" title={formatCurrency(totals.gmv)}>
+                {(() => {
+                  const v = totals.gmv;
+                  const t = (x: number, d: number) => x.toFixed(d).replace(/\.?0+$/, '');
+                  if (lang === 'zh') return v >= 1e8 ? `${t(v / 1e8, 2)}亿` : v >= 1e4 ? `${t(v / 1e4, 0)}万` : `${v}`;
+                  return v >= 1e9 ? `${t(v / 1e9, 2)} tỷ` : v >= 1e6 ? `${t(v / 1e6, 1)} tr` : formatCurrency(v);
+                })()}
+                {totals.gmv >= 1e4 ? ' ₫' : ''}
+              </p>
               <p className="text-[11px] text-slate-500 tabular-nums">
                 {totals.orders.toLocaleString('vi-VN')} {T('đơn', '单')}
               </p>
@@ -500,8 +672,19 @@ export const BDKol: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map(i => (
-                    <tr key={i.id} className="border-b border-slate-100 last:border-0 align-top hover:bg-slate-50/70">
+                  {filtered.map(i => {
+                    const d = i.id ? dup.get(i.id) : undefined;
+                    return (
+                    <tr
+                      key={i.id}
+                      className={`border-b border-slate-100 last:border-0 align-top ${
+                        d?.level === 'red'
+                          ? 'bg-rose-50 text-slate-500'
+                          : d?.level === 'green'
+                            ? 'bg-emerald-50/60 hover:bg-emerald-50'
+                            : 'hover:bg-slate-50/70'
+                      }`}
+                    >
                       <td className="py-3 pr-3 whitespace-nowrap">{i.staffName || '—'}</td>
                       <td className="py-3 px-3">
                         <div className="font-medium text-slate-900">{i.creatorName || '—'}</div>
@@ -509,6 +692,23 @@ export const BDKol: React.FC = () => {
                           @{i.creatorId || '—'}
                           {i.creatorType ? ` · ${i.creatorType}` : ''}
                         </div>
+                        {d?.level === 'red' && (
+                          <div className="mt-1 text-[11px] font-medium text-rose-700">
+                            {T('Trùng ID + cửa hàng + SP · không tính', '达人ID+店铺+商品重复 · 不计入')}
+                            <div className="font-normal text-rose-600">
+                              {T('Đã có', '已由')} {d.first?.staffName} {T('nhập ngày', '录入于')} {fmtDay(d.first?.createdAt?.slice(0, 10))}
+                            </div>
+                          </div>
+                        )}
+                        {d?.level === 'green' && (
+                          <div className="mt-1 text-[11px] font-medium text-emerald-700">
+                            {d.reason === 'product'
+                              ? T('Trùng ID + sản phẩm (khác cửa hàng)', '达人ID+商品重复（店铺不同）')
+                              : d.reason === 'store'
+                                ? T('Trùng ID + cửa hàng (khác SP)', '达人ID+店铺重复（商品不同）')
+                                : T('Trùng 2/3 với dòng khác', '与其他记录两项重复')}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-3">
                         <div>{i.contactMethod || '—'}</div>
@@ -570,7 +770,8 @@ export const BDKol: React.FC = () => {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   {filtered.length === 0 && (
                     <tr>
                       <td colSpan={11} className="py-8 text-center text-slate-400">
@@ -592,6 +793,37 @@ export const BDKol: React.FC = () => {
             <h3 className="text-lg font-semibold text-slate-900">
               {editingId ? T('Sửa KOL/KOC', '编辑达人') : T('Thêm KOL/KOC', '新增达人')}
             </h3>
+            {formDup && (
+              <div
+                className={`rounded-md border px-4 py-3 text-sm ${
+                  formDup.level === 'red'
+                    ? 'bg-rose-50 border-rose-300 text-rose-800'
+                    : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                }`}
+              >
+                {formDup.level === 'red' ? (
+                  <>
+                    <b>{T('Trùng ID + cửa hàng + sản phẩm.', '达人ID、店铺、商品均重复。')}</b>{' '}
+                    {T(
+                      `${formDup.other.staffName} đã nhập ngày ${fmtDay(formDup.other.createdAt?.slice(0, 10))}. Nếu lưu, dòng này sẽ hiện đỏ và không được tính.`,
+                      `${formDup.other.staffName} 已于 ${fmtDay(formDup.other.createdAt?.slice(0, 10))} 录入。若保存，此记录将标红且不计入。`
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <b>
+                      {formDup.reason === 'store'
+                        ? T('Trùng ID + cửa hàng, khác sản phẩm.', '达人ID与店铺相同，商品不同。')
+                        : T('Trùng ID + sản phẩm, khác cửa hàng.', '达人ID与商品相同，店铺不同。')}
+                    </b>{' '}
+                    {T(
+                      `Vẫn được tính, sẽ hiện xanh (đã có ${formDup.other.staffName} nhập).`,
+                      `仍计入，标为绿色（${formDup.other.staffName} 已录入）。`
+                    )}
+                  </>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <label className="block">
