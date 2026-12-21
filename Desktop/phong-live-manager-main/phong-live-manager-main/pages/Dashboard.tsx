@@ -151,14 +151,17 @@ const sumAgg = (rows: LiveReport[]): Agg => {
 };
 const roiOf = (a: Agg) => (a.adCost > 0 ? a.gmv / a.adCost : 0);
 
+// Palette: neutral greys, navy as the main colour, a muted bronze accent.
+const NAVY = '#0b1f3a';
+const NAVY_SOFT = '#94a3b8';
+const BRONZE = '#a8865a';
+
 // ROI thresholds used for colours across the page.
 const ROI_LOSS = 1;
-const ROI_GOOD = 3;
 const roiColor = (roi: number, hasCost: boolean) => {
-  if (!hasCost) return 'text-gray-400';
-  if (roi < ROI_LOSS) return 'text-red-600';
-  if (roi < ROI_GOOD) return 'text-amber-600';
-  return 'text-emerald-600';
+  if (!hasCost) return 'text-slate-400';
+  if (roi < ROI_LOSS) return 'text-rose-700';
+  return 'text-slate-900';
 };
 
 /* ------------------------------------------------------------------ */
@@ -166,14 +169,14 @@ const roiColor = (roi: number, hasCost: boolean) => {
 /* ------------------------------------------------------------------ */
 
 const Delta: React.FC<{ value: number | null; inverse?: boolean }> = ({ value, inverse }) => {
-  if (value === null) return <span className="text-xs text-gray-400">mới (新)</span>;
-  if (Math.abs(value) < 0.5) return <span className="text-xs text-gray-500">≈ kỳ trước</span>;
+  if (value === null) return <span className="text-xs text-slate-400">—</span>;
+  if (Math.abs(value) < 0.5) return <span className="text-xs text-slate-400">0%</span>;
   const up = value > 0;
   const good = inverse ? !up : up;
   return (
     <span
-      className={`inline-flex items-center gap-0.5 text-xs font-semibold px-1.5 py-0.5 rounded ${
-        good ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+      className={`inline-flex items-center gap-0.5 text-xs font-medium tabular-nums ${
+        good ? 'text-emerald-700' : 'text-rose-700'
       }`}
     >
       {up ? '▲' : '▼'} {Math.abs(value).toFixed(Math.abs(value) >= 10 ? 0 : 1)}%
@@ -191,20 +194,22 @@ const KpiCard: React.FC<{
   color: string;
   valueClass?: string;
 }> = ({ title, value, sub, delta, inverse, spark, color, valueClass }) => (
-  <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 flex flex-col">
+  <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col">
     <div className="flex items-start justify-between gap-2">
-      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">{title}</p>
+      <p className="text-[11px] font-medium text-slate-500 uppercase tracking-[0.12em]">{title}</p>
       <Delta value={delta} inverse={inverse} />
     </div>
-    <p className={`text-2xl lg:text-[28px] font-bold mt-2 leading-tight ${valueClass || 'text-gray-900'}`}>{value}</p>
-    {sub && <div className="text-xs text-gray-500 mt-1">{sub}</div>}
-    <div className="h-10 mt-2 -mx-1">
+    <p className={`text-[28px] font-semibold mt-3 leading-none tracking-tight tabular-nums ${valueClass || 'text-slate-900'}`}>
+      {value}
+    </p>
+    {sub && <div className="text-xs text-slate-500 mt-2 tabular-nums">{sub}</div>}
+    <div className="h-9 mt-3 -mx-1">
       {spark.length > 1 && (
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={spark} margin={{ top: 2, right: 0, bottom: 0, left: 0 }}>
             <defs>
               <linearGradient id={`g-${color.replace('#', '')}`} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={color} stopOpacity={0.3} />
+                <stop offset="0%" stopColor={color} stopOpacity={0.12} />
                 <stop offset="100%" stopColor={color} stopOpacity={0} />
               </linearGradient>
             </defs>
@@ -212,7 +217,7 @@ const KpiCard: React.FC<{
               type="monotone"
               dataKey="v"
               stroke={color}
-              strokeWidth={2}
+              strokeWidth={1.5}
               fill={`url(#g-${color.replace('#', '')})`}
               isAnimationActive={false}
             />
@@ -224,11 +229,11 @@ const KpiCard: React.FC<{
 );
 
 const Bar100: React.FC<{ pct: number; marker?: number; color: string }> = ({ pct, marker, color }) => (
-  <div className="relative h-2.5 bg-gray-100 rounded-full overflow-visible">
+  <div className="relative h-1.5 bg-slate-100 rounded-full overflow-visible">
     <div className={`h-full rounded-full ${color}`} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
     {marker !== undefined && (
       <div
-        className="absolute -top-1 h-[18px] w-0.5 bg-gray-700"
+        className="absolute -top-1 h-3.5 w-px bg-[#a8865a]"
         style={{ left: `${Math.min(100, Math.max(0, marker))}%` }}
         title="Tiến độ cần đạt hôm nay"
       />
@@ -236,10 +241,11 @@ const Bar100: React.FC<{ pct: number; marker?: number; color: string }> = ({ pct
   </div>
 );
 
+// On track: navy. Slightly behind: bronze. Clearly behind (< 70% of expected pace): muted rose.
 const paceColor = (ratio: number) =>
-  ratio >= 1 ? 'bg-emerald-500' : ratio >= 0.85 ? 'bg-amber-400' : 'bg-red-500';
+  ratio >= 0.85 ? 'bg-[#0b1f3a]' : ratio >= 0.7 ? 'bg-[#a8865a]' : 'bg-rose-700/80';
 const paceText = (ratio: number) =>
-  ratio >= 1 ? 'text-emerald-700' : ratio >= 0.85 ? 'text-amber-700' : 'text-red-700';
+  ratio >= 0.85 ? 'text-slate-900' : ratio >= 0.7 ? 'text-[#8a6a3f]' : 'text-rose-700';
 
 /* ------------------------------------------------------------------ */
 /* Page                                                                */
@@ -478,8 +484,8 @@ export const Dashboard: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="p-6 bg-gray-50 min-h-screen flex items-center justify-center">
-        <div className="text-gray-500">Đang tải dữ liệu... (正在加载数据...)</div>
+      <div className="p-6 bg-slate-50 min-h-screen flex items-center justify-center">
+        <div className="text-slate-500">Đang tải dữ liệu... (正在加载数据...)</div>
       </div>
     );
   }
@@ -497,13 +503,14 @@ export const Dashboard: React.FC = () => {
   const visibleHosts = showAllHosts ? hostRows : hostRows.slice(0, 8);
 
   return (
-    <div className="p-4 md:p-6 bg-gray-50 min-h-screen font-sans space-y-5">
+    <div className="p-4 md:p-8 bg-[#f7f7f5] min-h-screen font-sans space-y-6 text-slate-800">
       {/* ===== Header ===== */}
       <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold text-gray-900">Tổng quan kinh doanh (经营总览)</h2>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Kỳ xem: <span className="font-semibold text-gray-700">{rangeLabel}</span> · so với kỳ trước {prevLabel}
+          <p className="text-[11px] uppercase tracking-[0.2em] text-[#a8865a] font-medium">Executive overview</p>
+          <h2 className="text-[26px] font-semibold text-slate-900 tracking-tight mt-1">Tổng quan kinh doanh (经营总览)</h2>
+          <p className="text-sm text-slate-500 mt-1">
+            Kỳ xem: <span className="font-medium text-slate-800">{rangeLabel}</span> · so với kỳ trước {prevLabel}
             {loadedAt && (
               <>
                 {' '}
@@ -514,7 +521,7 @@ export const Dashboard: React.FC = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select
-            className="border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white shadow-sm focus:outline-none focus:border-brand-navy"
+            className="border border-slate-300 rounded-md px-3 py-2 text-sm bg-white text-slate-700 focus:outline-none focus:border-slate-500"
             value={selectedStore}
             onChange={e => setSelectedStore(e.target.value)}
           >
@@ -527,7 +534,7 @@ export const Dashboard: React.FC = () => {
           </select>
           <button
             onClick={loadData}
-            className="border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white shadow-sm hover:bg-gray-100"
+            className="border border-slate-300 rounded-md px-3 py-2 text-sm bg-white text-slate-700 hover:bg-slate-50"
             title="Tải lại dữ liệu"
           >
             ⟳ Làm mới
@@ -535,34 +542,34 @@ export const Dashboard: React.FC = () => {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 pb-4">
+        <div className="inline-flex flex-wrap rounded-md border border-slate-300 bg-white overflow-hidden">
         {PERIODS.map(p => (
           <button
             key={p.key}
             onClick={() => setPeriod(p.key)}
-            className={`px-3 py-1.5 rounded-full text-sm font-medium border transition-colors ${
-              period === p.key
-                ? 'bg-brand-navy text-white border-brand-navy'
-                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+            className={`px-3.5 py-2 text-[13px] border-r border-slate-200 last:border-r-0 transition-colors ${
+              period === p.key ? 'bg-[#0b1f3a] text-white' : 'text-slate-600 hover:bg-slate-50'
             }`}
           >
             {p.label}
           </button>
         ))}
+        </div>
         {period === 'custom' && (
           <div className="flex items-center gap-2 ml-1">
             <input
               type="date"
               value={custom.from}
               onChange={e => setCustom(c => ({ ...c, from: e.target.value }))}
-              className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white"
+              className="border border-slate-300 rounded-md px-2 py-1.5 text-sm bg-white text-slate-700"
             />
-            <span className="text-gray-500 text-sm">→</span>
+            <span className="text-slate-400 text-sm">→</span>
             <input
               type="date"
               value={custom.to}
               onChange={e => setCustom(c => ({ ...c, to: e.target.value }))}
-              className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white"
+              className="border border-slate-300 rounded-md px-2 py-1.5 text-sm bg-white text-slate-700"
             />
           </div>
         )}
@@ -576,20 +583,20 @@ export const Dashboard: React.FC = () => {
           sub={<>{formatCurrency(curAgg.gmv)} · kỳ trước {shortMoney(prevAgg.gmv)}</>}
           delta={pctChange(curAgg.gmv, prevAgg.gmv)}
           spark={sparkSource.map(d => ({ v: d.gmv }))}
-          color="#2563eb"
+          color={NAVY}
         />
         <KpiCard
           title="Chi phí QC (广告费)"
           value={`${shortMoney(curAgg.adCost)} ₫`}
           sub={
             <>
-              {formatCurrency(curAgg.adCost)} · chiếm <b className={costRatio > 33 ? 'text-red-600' : 'text-gray-700'}>{costRatio.toFixed(1)}%</b> GMV
+              {formatCurrency(curAgg.adCost)} · chiếm <b className={costRatio > 33 ? 'text-rose-700 font-medium' : 'text-slate-700 font-medium'}>{costRatio.toFixed(1)}%</b> GMV
             </>
           }
           delta={pctChange(curAgg.adCost, prevAgg.adCost)}
           inverse
           spark={sparkSource.map(d => ({ v: d.adCost }))}
-          color="#ef4444"
+          color={NAVY_SOFT}
         />
         <KpiCard
           title="ROI (投资回报率)"
@@ -598,7 +605,7 @@ export const Dashboard: React.FC = () => {
           sub={<>1đ quảng cáo thu về {curAgg.adCost > 0 ? curRoi.toFixed(1) : '—'}đ GMV</>}
           delta={prevRoi > 0 ? pctChange(curRoi, prevRoi) : null}
           spark={sparkSource.map(d => ({ v: d.roi || 0 }))}
-          color="#10b981"
+          color={BRONZE}
         />
         <KpiCard
           title="Đơn hàng (订单)"
@@ -610,19 +617,19 @@ export const Dashboard: React.FC = () => {
           }
           delta={pctChange(curAgg.orders, prevAgg.orders)}
           spark={sparkSource.map(d => ({ v: d.orders }))}
-          color="#8b5cf6"
+          color={NAVY}
         />
       </div>
 
       {/* ===== KPI progress + Alerts ===== */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <div className="xl:col-span-2 bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+        <div className="xl:col-span-2 bg-white border border-slate-200 rounded-lg p-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="text-base font-bold text-gray-800">
+            <h3 className="text-[15px] font-semibold text-slate-900">
               Tiến độ KPI tháng {kpi.monthKey.slice(5)}/{kpi.monthKey.slice(0, 4)} (月度KPI进度)
             </h3>
             {kpi.target > 0 && (
-              <span className="text-xs text-gray-500">
+              <span className="text-xs text-slate-500">
                 Ngày {kpi.elapsed}/{kpi.daysInMonth} · cần đạt ~{kpi.expectedPct.toFixed(0)}%
               </span>
             )}
@@ -632,25 +639,25 @@ export const Dashboard: React.FC = () => {
             <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
                 <div>
-                  <p className="text-xs text-gray-500">Đã đạt (已完成)</p>
-                  <p className="text-xl font-bold text-gray-900">{shortMoney(kpi.actual)} ₫</p>
+                  <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500">Đã đạt (已完成)</p>
+                  <p className="text-xl font-semibold text-slate-900 tabular-nums mt-1">{shortMoney(kpi.actual)} ₫</p>
                   <p className={`text-sm font-semibold ${paceText(kpi.ratio)}`}>{kpi.pct.toFixed(1)}% mục tiêu</p>
                 </div>
                 <div>
-                  <p className="text-xs text-gray-500">Mục tiêu (目标)</p>
-                  <p className="text-xl font-bold text-gray-900">{shortMoney(kpi.target)} ₫</p>
-                  <p className="text-sm text-gray-500">
+                  <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500">Mục tiêu (目标)</p>
+                  <p className="text-xl font-semibold text-slate-900 tabular-nums mt-1">{shortMoney(kpi.target)} ₫</p>
+                  <p className="text-sm text-slate-500">
                     {kpi.actual >= kpi.target
                       ? 'Đã vượt mục tiêu'
                       : `Còn thiếu ${shortMoney(kpi.target - kpi.actual)} ₫`}
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-gray-500">Dự báo cuối tháng (月底预测)</p>
-                  <p className={`text-xl font-bold ${kpi.forecast >= kpi.target ? 'text-emerald-600' : 'text-red-600'}`}>
+                  <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500">Dự báo cuối tháng (月底预测)</p>
+                  <p className={`text-xl font-semibold tabular-nums mt-1 ${kpi.forecast >= kpi.target ? 'text-slate-900' : paceText(kpi.forecast / kpi.target)}`}>
                     {shortMoney(kpi.forecast)} ₫
                   </p>
-                  <p className="text-sm text-gray-500">
+                  <p className="text-sm text-slate-500">
                     ≈ {kpi.target > 0 ? ((kpi.forecast / kpi.target) * 100).toFixed(0) : 0}% mục tiêu nếu giữ nhịp hiện tại
                   </p>
                 </div>
@@ -668,10 +675,10 @@ export const Dashboard: React.FC = () => {
                     return (
                       <div key={h.id}>
                         <div className="flex justify-between text-sm">
-                          <span className="font-medium text-gray-800 truncate pr-2">{h.name}</span>
+                          <span className="font-medium text-slate-800 truncate pr-2">{h.name}</span>
                           <span className={`font-semibold ${paceText(r)}`}>
                             {pct.toFixed(0)}%{' '}
-                            <span className="text-gray-400 font-normal">
+                            <span className="text-slate-400 font-normal">
                               ({shortMoney(h.gmv)}/{shortMoney(h.target)})
                             </span>
                           </span>
@@ -685,35 +692,35 @@ export const Dashboard: React.FC = () => {
               </div>
             </>
           ) : (
-            <p className="text-sm text-gray-500 mt-4">
+            <p className="text-sm text-slate-500 mt-4">
               Chưa có mục tiêu KPI cho tháng này. Vào mục Nhân sự (人事) để giao KPI tháng cho từng người.
             </p>
           )}
         </div>
 
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-          <h3 className="text-base font-bold text-gray-800">
+        <div className="bg-white border border-slate-200 rounded-lg p-6">
+          <h3 className="text-[15px] font-semibold text-slate-900">
             Cần chú ý (需要关注){' '}
             {alerts.length > 0 && (
-              <span className="ml-1 text-xs font-semibold bg-red-100 text-red-700 px-2 py-0.5 rounded-full">
+              <span className="ml-1 text-xs font-medium text-slate-500 tabular-nums">
                 {alerts.length}
               </span>
             )}
           </h3>
           {alerts.length === 0 ? (
-            <div className="mt-4 text-sm text-emerald-700 bg-emerald-50 rounded-lg p-3">
+            <div className="mt-4 text-sm text-slate-500">
               ✓ Không có điểm bất thường trong kỳ này.
             </div>
           ) : (
-            <ul className="mt-3 space-y-2 max-h-[340px] overflow-y-auto pr-1">
+            <ul className="mt-3 divide-y divide-slate-100 max-h-[360px] overflow-y-auto pr-1">
               {alerts.map((a, i) => (
-                <li
-                  key={i}
-                  className={`text-sm rounded-lg px-3 py-2 border-l-4 ${
-                    a.level === 'red' ? 'bg-red-50 border-red-500 text-red-800' : 'bg-amber-50 border-amber-400 text-amber-900'
-                  }`}
-                >
-                  {a.text}
+                <li key={i} className="flex gap-3 py-2.5 text-sm text-slate-700">
+                  <span
+                    className={`mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 ${
+                      a.level === 'red' ? 'bg-rose-700' : 'bg-[#a8865a]'
+                    }`}
+                  />
+                  <span>{a.text}</span>
                 </li>
               ))}
             </ul>
@@ -723,17 +730,17 @@ export const Dashboard: React.FC = () => {
 
       {/* ===== Trend chart ===== */}
       {daily.length > 1 && (
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-          <h3 className="text-base font-bold text-gray-800 mb-3">Diễn biến theo ngày (每日趋势)</h3>
+        <div className="bg-white border border-slate-200 rounded-lg p-6">
+          <h3 className="text-[15px] font-semibold text-slate-900 mb-3">Diễn biến theo ngày (每日趋势)</h3>
           <ResponsiveContainer width="100%" height={320}>
             <ComposedChart data={daily} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
-              <XAxis dataKey="date" tickFormatter={fmtDay} tick={{ fontSize: 12 }} minTickGap={16} />
-              <YAxis yAxisId="money" tickFormatter={shortMoney} tick={{ fontSize: 12 }} width={56} />
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eef0f2" />
+              <XAxis dataKey="date" tickFormatter={fmtDay} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} minTickGap={16} />
+              <YAxis yAxisId="money" tickFormatter={shortMoney} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} width={56} />
               <YAxis
                 yAxisId="roi"
                 orientation="right"
-                tick={{ fontSize: 12 }}
+                tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false}
                 width={36}
                 allowDecimals={false}
               />
@@ -742,15 +749,15 @@ export const Dashboard: React.FC = () => {
                 formatter={(v: number, name: string) => (name.startsWith('ROI') ? [v, name] : [formatCurrency(v), name])}
               />
               <Legend wrapperStyle={{ fontSize: 13 }} />
-              <Bar yAxisId="money" dataKey="gmv" name="GMV (销售额)" fill="#3b82f6" radius={[3, 3, 0, 0]} />
-              <Bar yAxisId="money" dataKey="adCost" name="Chi phí QC (广告费)" fill="#fca5a5" radius={[3, 3, 0, 0]} />
+              <Bar yAxisId="money" dataKey="gmv" name="GMV (销售额)" fill={NAVY} radius={[2, 2, 0, 0]} />
+              <Bar yAxisId="money" dataKey="adCost" name="Chi phí QC (广告费)" fill="#cbd5e1" radius={[2, 2, 0, 0]} />
               <Line
                 yAxisId="roi"
                 type="monotone"
                 dataKey="roi"
                 name="ROI"
-                stroke="#059669"
-                strokeWidth={2.5}
+                stroke={BRONZE}
+                strokeWidth={2}
                 dot={false}
                 connectNulls
               />
@@ -762,12 +769,12 @@ export const Dashboard: React.FC = () => {
       {/* ===== Tables ===== */}
       <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4">
         {/* Stores */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-          <h3 className="text-base font-bold text-gray-800 mb-3">Hiệu quả theo cửa hàng (店铺表现)</h3>
+        <div className="bg-white border border-slate-200 rounded-lg p-6">
+          <h3 className="text-[15px] font-semibold text-slate-900 mb-3">Hiệu quả theo cửa hàng (店铺表现)</h3>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm tabular-nums">
               <thead>
-                <tr className="text-left text-xs text-gray-500 uppercase border-b">
+                <tr className="text-left text-[11px] text-slate-500 uppercase tracking-[0.08em] border-b border-slate-200">
                   <th className="py-2 pr-2">Cửa hàng</th>
                   <th className="py-2 px-2 text-right">GMV</th>
                   <th className="py-2 px-2 text-right">±Kỳ trước</th>
@@ -780,28 +787,28 @@ export const Dashboard: React.FC = () => {
                 {visibleStores.map(s => {
                   const share = curAgg.gmv > 0 ? (s.gmv / curAgg.gmv) * 100 : 0;
                   return (
-                    <tr key={s.id} className="border-b last:border-0 hover:bg-gray-50">
+                    <tr key={s.id} className="border-b last:border-0 hover:bg-slate-50/70">
                       <td className="py-2 pr-2">
-                        <div className="font-medium text-gray-800">{s.name}</div>
-                        <div className="h-1 bg-gray-100 rounded mt-1 w-full max-w-[160px]">
-                          <div className="h-1 bg-blue-500 rounded" style={{ width: `${share}%` }} />
+                        <div className="font-medium text-slate-800">{s.name}</div>
+                        <div className="h-0.5 bg-slate-100 rounded mt-1.5 w-full max-w-[160px]">
+                          <div className="h-0.5 bg-[#0b1f3a] rounded" style={{ width: `${share}%` }} />
                         </div>
                       </td>
-                      <td className="py-2 px-2 text-right font-semibold whitespace-nowrap">{shortMoney(s.gmv)}</td>
+                      <td className="py-2 px-2 text-right font-medium text-slate-900 whitespace-nowrap">{shortMoney(s.gmv)}</td>
                       <td className="py-2 px-2 text-right">
                         <Delta value={s.delta} />
                       </td>
-                      <td className="py-2 px-2 text-right text-gray-600 whitespace-nowrap">{shortMoney(s.adCost)}</td>
+                      <td className="py-2 px-2 text-right text-slate-600 whitespace-nowrap">{shortMoney(s.adCost)}</td>
                       <td className={`py-2 px-2 text-right font-semibold ${roiColor(s.roi, s.adCost > 0)}`}>
                         {s.adCost > 0 ? s.roi.toFixed(2) : '—'}
                       </td>
-                      <td className="py-2 pl-2 text-right text-gray-700">{s.orders.toLocaleString('vi-VN')}</td>
+                      <td className="py-2 pl-2 text-right text-slate-700">{s.orders.toLocaleString('vi-VN')}</td>
                     </tr>
                   );
                 })}
                 {storeRows.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-6 text-center text-gray-400">
+                    <td colSpan={6} className="py-6 text-center text-slate-400">
                       Không có dữ liệu trong kỳ này
                     </td>
                   </tr>
@@ -812,7 +819,7 @@ export const Dashboard: React.FC = () => {
           {storeRows.length > 8 && (
             <button
               onClick={() => setShowAllStores(v => !v)}
-              className="mt-3 text-sm text-blue-600 hover:underline"
+              className="mt-4 text-[13px] text-slate-600 hover:text-slate-900 underline-offset-4 hover:underline"
             >
               {showAllStores ? 'Thu gọn' : `Xem tất cả ${storeRows.length} cửa hàng`}
             </button>
@@ -820,12 +827,12 @@ export const Dashboard: React.FC = () => {
         </div>
 
         {/* Hosts */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-          <h3 className="text-base font-bold text-gray-800 mb-3">Hiệu quả theo host (主播表现)</h3>
+        <div className="bg-white border border-slate-200 rounded-lg p-6">
+          <h3 className="text-[15px] font-semibold text-slate-900 mb-3">Hiệu quả theo host (主播表现)</h3>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm tabular-nums">
               <thead>
-                <tr className="text-left text-xs text-gray-500 uppercase border-b">
+                <tr className="text-left text-[11px] text-slate-500 uppercase tracking-[0.08em] border-b border-slate-200">
                   <th className="py-2 pr-2">#</th>
                   <th className="py-2 pr-2">Host</th>
                   <th className="py-2 px-2 text-right">GMV</th>
@@ -837,18 +844,18 @@ export const Dashboard: React.FC = () => {
               </thead>
               <tbody>
                 {visibleHosts.map((h, i) => (
-                  <tr key={h.name} className="border-b last:border-0 hover:bg-gray-50">
-                    <td className="py-2 pr-2 text-gray-400">{i + 1}</td>
-                    <td className="py-2 pr-2 font-medium text-gray-800">{h.name}</td>
-                    <td className="py-2 px-2 text-right font-semibold whitespace-nowrap">{shortMoney(h.gmv)}</td>
-                    <td className="py-2 px-2 text-right text-gray-600">{h.hours.toFixed(h.hours < 10 ? 1 : 0)}</td>
-                    <td className="py-2 px-2 text-right text-gray-700 whitespace-nowrap">{shortMoney(h.perHour)}</td>
+                  <tr key={h.name} className="border-b last:border-0 hover:bg-slate-50/70">
+                    <td className="py-2 pr-2 text-slate-400">{i + 1}</td>
+                    <td className="py-2 pr-2 font-medium text-slate-800">{h.name}</td>
+                    <td className="py-2 px-2 text-right font-medium text-slate-900 whitespace-nowrap">{shortMoney(h.gmv)}</td>
+                    <td className="py-2 px-2 text-right text-slate-600">{h.hours.toFixed(h.hours < 10 ? 1 : 0)}</td>
+                    <td className="py-2 px-2 text-right text-slate-700 whitespace-nowrap">{shortMoney(h.perHour)}</td>
                     <td className={`py-2 px-2 text-right font-semibold ${roiColor(h.roi, h.adCost > 0)}`}>
                       {h.adCost > 0 ? h.roi.toFixed(2) : '—'}
                     </td>
                     <td className="py-2 pl-2 text-right">
                       {h.kpiPct === null ? (
-                        <span className="text-gray-300">—</span>
+                        <span className="text-slate-300">—</span>
                       ) : (
                         <span
                           className={`font-semibold ${paceText(
@@ -863,7 +870,7 @@ export const Dashboard: React.FC = () => {
                 ))}
                 {hostRows.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-6 text-center text-gray-400">
+                    <td colSpan={7} className="py-6 text-center text-slate-400">
                       Không có dữ liệu trong kỳ này
                     </td>
                   </tr>
@@ -872,7 +879,7 @@ export const Dashboard: React.FC = () => {
             </table>
           </div>
           {hostRows.length > 8 && (
-            <button onClick={() => setShowAllHosts(v => !v)} className="mt-3 text-sm text-blue-600 hover:underline">
+            <button onClick={() => setShowAllHosts(v => !v)} className="mt-4 text-[13px] text-slate-600 hover:text-slate-900 underline-offset-4 hover:underline">
               {showAllHosts ? 'Thu gọn' : `Xem tất cả ${hostRows.length} host`}
             </button>
           )}
