@@ -13,6 +13,7 @@ const MENU_ITEMS = [
   { id: 'store_overview', label: 'Tổng Quan Cửa Hàng (店铺总览)', path: '/store-overview' },
   { id: ReportType.PERSONNEL, label: 'Nhân sự (人事)', path: '/personnel' },
   { id: ReportType.CPQC, label: 'CPQC (成本管理)', path: '/cpqc' },
+  { id: 'products', label: 'Sản phẩm & Giá vốn (商品与成本)', path: '/products' },
   { id: ReportType.SALARY_REPORT, label: 'Báo Cáo Lương (工资报告)', path: '/salary-report' },
   { id: 'menu_permissions', label: 'Phân Quyền Menu (菜单权限)', path: '/menu-permissions' },
 ];

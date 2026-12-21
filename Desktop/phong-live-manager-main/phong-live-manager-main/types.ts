@@ -37,6 +37,27 @@ export interface LiveReport {
   salesPerson?: string; // Nhân viên sale
   callCount?: number; // Lần gọi
   status?: string; // Trạng thái
+  items?: SoldItem[]; // Sản phẩm đã bán trong phiên (để tính giá vốn)
+}
+
+// Sản phẩm trong danh mục, kèm giá vốn
+export interface Product {
+  id?: string;
+  name: string; // Tên sản phẩm
+  sku?: string; // Mã sản phẩm
+  costPrice: number; // Giá vốn / 1 sản phẩm
+  salePrice?: number; // Giá bán tham khảo
+  active?: boolean; // Còn bán hay không
+  updatedAt?: string;
+}
+
+// Một dòng sản phẩm đã bán trong phiên live.
+// unitCost được chụp lại lúc nhập để đổi giá vốn sau này không làm sai số liệu cũ.
+export interface SoldItem {
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitCost: number;
 }
 
 export interface Personnel {

@@ -1,4 +1,4 @@
-import { HostRevenue, VideoConfigItem, Store, AdShiftData, VideoMetric, LiveReport, Personnel, Partner, MenuPermission } from '../types';
+import { HostRevenue, VideoConfigItem, Store, AdShiftData, VideoMetric, LiveReport, Personnel, Partner, MenuPermission, Product } from '../types';
 
 const FIREBASE_URL = 'https://phonglive-26d30-default-rtdb.asia-southeast1.firebasedatabase.app';
 
@@ -557,4 +557,42 @@ export const saveMenuPermissionsToFirebase = async (permissions: MenuPermission[
     localStorage.setItem('menuPermissions', JSON.stringify(permissions));
     throw error; // Re-throw để permissionUtils có thể xử lý
   }
+};
+
+// --- PRODUCTS (Danh mục sản phẩm & giá vốn) ---
+
+export const fetchProducts = async (): Promise<Product[]> => {
+  const response = await fetch(`${FIREBASE_URL}/products.json`);
+  if (!response.ok) throw new Error('Không tải được danh mục sản phẩm');
+  const data = await response.json();
+  if (!data) return [];
+  return Object.keys(data)
+    .map(key => ({ ...data[key], id: key }))
+    .sort((a: Product, b: Product) => a.name.localeCompare(b.name, 'vi'));
+};
+
+export const createProduct = async (product: Omit<Product, 'id'>) => {
+  const response = await fetch(`${FIREBASE_URL}/products.json`, {
+    method: 'POST',
+    body: JSON.stringify({ ...product, updatedAt: new Date().toISOString() }),
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!response.ok) throw new Error('Không lưu được sản phẩm');
+  return await response.json();
+};
+
+export const updateProduct = async (id: string, product: Partial<Product>) => {
+  const { id: _omit, ...rest } = product as Product;
+  const response = await fetch(`${FIREBASE_URL}/products/${id}.json`, {
+    method: 'PATCH',
+    body: JSON.stringify({ ...rest, updatedAt: new Date().toISOString() }),
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!response.ok) throw new Error('Không cập nhật được sản phẩm');
+  return await response.json();
+};
+
+export const deleteProduct = async (id: string) => {
+  const response = await fetch(`${FIREBASE_URL}/products/${id}.json`, { method: 'DELETE' });
+  if (!response.ok) throw new Error('Không xóa được sản phẩm');
 };

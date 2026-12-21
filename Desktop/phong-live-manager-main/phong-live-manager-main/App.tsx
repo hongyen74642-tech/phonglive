@@ -12,6 +12,7 @@ import { SalaryReport } from './pages/SalaryReport';
 import { StoreOverviewPage } from './pages/StoreOverview';
 import { LiveReportDetail } from './pages/LiveReportDetail';
 import { MenuPermissions } from './pages/MenuPermissions';
+import { Products } from './pages/Products';
 
 const ProtectedLayout: React.FC = () => {
   const user = localStorage.getItem('currentUser');
@@ -45,6 +46,7 @@ const App: React.FC = () => {
           <Route path="/personnel" element={<Personnel />} />
           <Route path="/cpqc" element={<CPQC />} />
           <Route path="/menu-permissions" element={<MenuPermissions />} />
+          <Route path="/products" element={<Products />} />
         </Route>
         <Route path="/salary-report" element={<SalaryReport />} />
       </Routes>

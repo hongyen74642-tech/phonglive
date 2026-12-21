@@ -459,6 +459,56 @@ export const Dashboard: React.FC = () => {
     return { monthKey, daysInMonth, elapsed, expectedPct, hosts, target, actual, pct, forecast, ratio };
   }, [personnel, byStore, range]);
 
+  // ---- Monthly profit & loss (admin only): GMV − cost of goods − ads − salaries ----
+  const pnl = useMemo(() => {
+    const monthKey = range.to.slice(0, 7);
+    const monthStart = `${monthKey}-01`;
+    const end = parseYmd(range.to);
+    const daysInMonth = new Date(end.getFullYear(), end.getMonth() + 1, 0).getDate();
+    const today = ymd(new Date());
+    const asOf = range.to > today ? today : range.to;
+    const lastDayOfMonth = `${monthKey}-${String(daysInMonth).padStart(2, '0')}`;
+    const isFullMonth = asOf >= lastDayOfMonth;
+    const elapsed = asOf < monthStart ? 0 : parseYmd(asOf).getDate();
+
+    // Whole company (all stores the user can see), not the store filter: salaries are not split by store.
+    const rows = reports.filter(r => r.date >= monthStart && r.date <= asOf);
+    let revenue = 0;
+    let ads = 0;
+    let cogs = 0;
+    let withItems = 0;
+    let revenueWithItems = 0;
+    rows.forEach(r => {
+      revenue += num(r.gmv);
+      ads += num(r.adCost);
+      if (r.items && r.items.length) {
+        withItems += 1;
+        revenueWithItems += num(r.gmv);
+        cogs += r.items.reduce((sum, it) => sum + num(it.quantity) * num(it.unitCost), 0);
+      }
+    });
+    const monthSalary = personnel.reduce((sum, p) => sum + (num(p.monthlySalary?.[monthKey]) || num(p.baseSalary)), 0);
+    // Current month: salary counted up to today so the figure matches revenue to date.
+    const salary = isFullMonth ? monthSalary : (monthSalary * elapsed) / daysInMonth;
+    const profit = revenue - cogs - ads - salary;
+    return {
+      monthKey,
+      daysInMonth,
+      elapsed,
+      isFullMonth,
+      revenue,
+      cogs,
+      ads,
+      salary,
+      monthSalary,
+      profit,
+      margin: revenue > 0 ? (profit / revenue) * 100 : 0,
+      sessions: rows.length,
+      withItems,
+      revenueWithItems,
+    };
+  }, [reports, personnel, range]);
+
   // ---- Hosts table (period figures + month KPI progress) ----
   const hostRows = useMemo(() => {
     const m: Record<string, { name: string } & Agg> = {};
@@ -801,6 +851,93 @@ export const Dashboard: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* ===== Monthly profit & loss (admin only: contains salaries) ===== */}
+      {isAdmin() && (
+        <div className="bg-white border border-slate-200 rounded-lg p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-[15px] font-semibold text-slate-900">
+              {T(
+                `Lãi lỗ tháng ${pnl.monthKey.slice(5)}/${pnl.monthKey.slice(0, 4)}`,
+                `${pnl.monthKey.slice(0, 4)}年${Number(pnl.monthKey.slice(5))}月 损益`
+              )}
+            </h3>
+            <span className="text-xs text-slate-500">
+              {pnl.isFullMonth
+                ? T('Cả tháng · toàn công ty', '全月 · 全公司')
+                : T(
+                    `Tính đến ngày ${pnl.elapsed}/${pnl.daysInMonth} · toàn công ty`,
+                    `截至第 ${pnl.elapsed}/${pnl.daysInMonth} 天 · 全公司`
+                  )}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 mt-5">
+            <div className="lg:col-span-3 space-y-3">
+              {[
+                { label: T('Doanh thu (GMV)', '销售额 (GMV)'), value: pnl.revenue, sign: '', color: 'bg-[#1d6ae5]' },
+                { label: T('Giá vốn sản phẩm', '商品成本'), value: pnl.cogs, sign: '−', color: 'bg-slate-400' },
+                { label: T('Chi phí quảng cáo', '广告费'), value: pnl.ads, sign: '−', color: 'bg-slate-300' },
+                {
+                  label: pnl.isFullMonth ? T('Lương nhân sự', '人员工资') : T('Lương nhân sự (tạm tính)', '人员工资（按天折算）'),
+                  value: pnl.salary,
+                  sign: '−',
+                  color: 'bg-slate-200',
+                },
+              ].map(row => (
+                <div key={row.label} className="grid grid-cols-[180px_1fr_130px] items-center gap-3 text-sm">
+                  <span className="text-slate-600">{row.label}</span>
+                  <div className="h-2 bg-slate-100 rounded-full">
+                    <div
+                      className={`h-2 rounded-full ${row.color}`}
+                      style={{ width: `${pnl.revenue > 0 ? Math.min(100, (row.value / pnl.revenue) * 100) : 0}%` }}
+                    />
+                  </div>
+                  <span className="text-right tabular-nums font-medium text-slate-900">
+                    {row.sign} {formatCurrency(row.value)}
+                  </span>
+                </div>
+              ))}
+              <div className="grid grid-cols-[180px_1fr_130px] items-center gap-3 text-sm border-t border-slate-200 pt-3">
+                <span className="font-semibold text-slate-900">{T('Lãi sau tất cả chi phí', '扣除全部费用后利润')}</span>
+                <span />
+                <span className={`text-right tabular-nums font-semibold ${pnl.profit < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
+                  {formatCurrency(pnl.profit)}
+                </span>
+              </div>
+            </div>
+
+            <div className="lg:col-span-2 grid grid-cols-2 gap-4 content-start">
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500">{T('Lãi', '利润')}</p>
+                <p className={`text-[28px] font-semibold tabular-nums mt-1 ${pnl.profit < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
+                  {sm(pnl.profit)} ₫
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.12em] text-slate-500">{T('Tỷ suất lãi', '利润率')}</p>
+                <p className={`text-[28px] font-semibold tabular-nums mt-1 ${pnl.margin < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
+                  {pnl.margin.toFixed(1)}%
+                </p>
+              </div>
+              <div className="col-span-2 text-sm text-slate-600">
+                {T('Phiên đã nhập sản phẩm', '已录入商品的场次')}:{' '}
+                <span className="font-medium text-slate-900 tabular-nums">
+                  {pnl.withItems}/{pnl.sessions}
+                </span>
+                {pnl.sessions > 0 && pnl.withItems < pnl.sessions && (
+                  <p className="text-[#b7791f] mt-1">
+                    {T(
+                      `Còn ${pnl.sessions - pnl.withItems} phiên chưa nhập sản phẩm nên giá vốn đang thiếu, lãi thực tế sẽ thấp hơn.`,
+                      `还有 ${pnl.sessions - pnl.withItems} 场未录入商品，成本偏低，实际利润会更低。`
+                    )}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ===== Trend chart ===== */}
       {daily.length > 1 && (
