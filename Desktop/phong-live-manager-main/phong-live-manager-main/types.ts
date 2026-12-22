@@ -247,3 +247,37 @@ export interface KolCollab {
   createdAt?: string;
   updatedAt?: string;
 }
+
+// Báo cáo sỉ (批发报告): một dòng = một sản phẩm của một đơn bán sỉ.
+export type WholesaleOrderStatus = 'pending' | 'shipped' | 'delivered' | 'cancelled';
+export type WholesalePayStatus = 'paid' | 'deposit' | 'unpaid';
+export interface WholesaleOrder {
+  id?: string;
+  date: string; // NGÀY THÁNG (YYYY-MM-DD)
+  customer: string; // KHÁCH HÀNG
+  contact?: string; // PHƯƠNG THỨC LIÊN HỆ
+  owner: string; // NGƯỜI PHỤ TRÁCH
+  warehouse?: string; // KHO GỬI HÀNG
+  productId?: string; // sản phẩm trong danh mục (để lấy giá vốn)
+  productName: string; // SẢN PHẨM
+  quantity: number; // SỐ LƯỢNG
+  price: number; // GIÁ
+  amount: number; // TỔNG GIÁ TRỊ ĐƠN HÀNG (trước VAT)
+  vatRate?: number; // % VAT
+  vat: number; // VAT
+  totalWithVat: number; // GIÁ TRỊ SAU VAT
+  unitCost?: number; // giá vốn / sản phẩm lúc nhập
+  paymentMethod?: string; // PHƯƠNG THỨC THANH TOÁN
+  invoice?: boolean; // XUẤT HÓA ĐƠN
+  orderStatus?: WholesaleOrderStatus; // TRẠNG THÁI ĐƠN HÀNG
+  payStatus?: WholesalePayStatus; // TRẠNG THÁI THANH TOÁN
+  deposit?: number; // SỐ TIỀN CỌC
+  remaining?: number; // KHOẢN CẦN THANH TOÁN
+  orderLink?: string; // ĐƠN ĐẶT HÀNG (link ảnh/file)
+  vatLink?: string; // VAT (link)
+  invoiceLink?: string; // 发票 (link)
+  notes?: string;
+  importedFrom?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
