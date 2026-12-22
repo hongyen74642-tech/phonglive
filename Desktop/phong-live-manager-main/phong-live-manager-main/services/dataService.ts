@@ -729,8 +729,11 @@ const getJson = async (path: string) => {
   if (!res.ok) throw new Error('Không tải được dữ liệu');
   return (await res.json()) || {};
 };
-export const fetchShopOrders = (month: string): Promise<Record<string, Record<string, any>>> => getJson(`shop_orders/${month}`);
-export const fetchAffiliateVideos = (month: string): Promise<Record<string, Record<string, any>>> => getJson(`affiliate_videos/${month}`);
+/** Order lines of a month, grouped by store. With storeId, only that store is downloaded (a month of all stores can be ~90 MB). */
+export const fetchShopOrders = async (month: string, storeId?: string): Promise<Record<string, Record<string, any>>> =>
+  storeId ? { [storeId]: (await getJson(`shop_orders/${month}/${storeId}`)) || {} } : getJson(`shop_orders/${month}`);
+export const fetchAffiliateVideos = async (month: string, storeId?: string): Promise<Record<string, Record<string, any>>> =>
+  storeId ? { [storeId]: (await getJson(`affiliate_videos/${month}/${storeId}`)) || {} } : getJson(`affiliate_videos/${month}`);
 export const fetchShopProducts = (): Promise<Record<string, string>> => getJson('shop_products');
 
 export const logShopUpload = async (entry: Record<string, unknown>) => {

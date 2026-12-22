@@ -101,9 +101,14 @@ export const KocImportDialog: React.FC<Props> = ({ reporter, admin, stores, allI
   // Build the records that would be added.
   const plan = useMemo(() => {
     if (!parsed) return null;
-    const existing = new Set(
-      allItems.map(i => [plain(i.staffName), plain(i.creatorId), i.storeId || '', plain(i.productName), localYmd(i.createdAt)].join('|'))
-    );
+    // Already in the app: same person, KOC ID, store and product, on the same report date.
+    // Rows without a date in the file are matched without the date, so uploading the same file again adds nothing.
+    const existing = new Set<string>();
+    allItems.forEach(i => {
+      const base = [plain(i.staffName), plain(i.creatorId), i.storeId || '', plain(i.productName)].join('|');
+      existing.add(`${base}|${i.reportDate || localYmd(i.createdAt)}`);
+      if (i.importedFrom) existing.add(`${base}|`);
+    });
     const seen = new Set<string>();
     const toAdd: KolCollab[] = [];
     let already = 0;
