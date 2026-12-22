@@ -169,7 +169,7 @@ export const Wholesale: React.FC = () => {
     setNewFiles([]);
     setForm(null);
   };
-  const docIds = (r: WholesaleOrder) => [...(r.orderImgs || []), ...(r.vatImgs || []), ...(r.invoiceImgs || [])];
+  const docIds = (r: WholesaleOrder) => [...(r.orderImgs || []), ...(r.transferImgs || []), ...(r.invoiceImgs || [])];
   const set = (patch: Partial<WholesaleOrder>) => setForm(f => (f ? recalc({ ...f, ...patch }) : f));
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -231,7 +231,8 @@ export const Wholesale: React.FC = () => {
         '押金额 SỐ TIỀN CỌC': num(r.deposit),
         '剩余欠款 KHOẢN CẦN THANH TOÁN': num(r.remaining),
         '订单 ĐƠN ĐẶT HÀNG': r.orderImgs?.length ? `${r.orderImgs.length} ảnh` : r.orderLink || '',
-        vat: r.vatImgs?.length ? `${r.vatImgs.length} ảnh` : r.vatLink || '',
+        vat: r.vatLink || '',
+        '转账 ẢNH CHUYỂN KHOẢN': r.transferImgs?.length ? `${r.transferImgs.length} ảnh` : '',
         '发票': r.invoiceImgs?.length ? `${r.invoiceImgs.length} ảnh` : r.invoiceLink || '',
         '备注 GHI CHÚ': r.notes || '',
       })),
@@ -711,7 +712,7 @@ export const Wholesale: React.FC = () => {
               {(
                 [
                   ['orderImgs', T('Ảnh đơn đặt hàng (订单)', '订单图片')],
-                  ['vatImgs', T('Ảnh VAT', 'VAT 图片')],
+                  ['transferImgs', T('Ảnh chuyển khoản (转账)', '转账截图')],
                   ['invoiceImgs', T('Ảnh hóa đơn (发票)', '发票图片')],
                 ] as const
               ).map(([k, label]) => (
