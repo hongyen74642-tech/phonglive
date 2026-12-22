@@ -235,6 +235,13 @@ export const BDKol: React.FC = () => {
     return bd.length ? [...new Set(bd)].sort((a, b) => a.localeCompare(b, 'vi')) : staffOptions;
   }, [personnel, staffOptions]);
 
+  // A name remembered from before that is not in the BD list (e.g. someone else used this browser) is cleared,
+  // so the person has to pick their own name before entering anything.
+  useEffect(() => {
+    if (loading || !reporter) return;
+    if (!reporterOptions.some(n => n === reporter)) setReporter('');
+  }, [loading, reporterOptions, reporter]);
+
   const inPeriod = (i: KolCollab) => {
     if (period === 'all') return true;
     const d = (i.updatedAt || i.createdAt || '').slice(0, 10);
