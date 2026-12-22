@@ -827,3 +827,29 @@ export const deleteWholesaleBulk = async (ids: string[]) => {
   });
   if (!res.ok) throw new Error('Xóa không thành công');
 };
+
+/* Chứng từ của đơn sỉ: ảnh (đã nén) hoặc PDF lưu riêng trong wholesale_files để danh sách đơn tải nhanh. */
+export const saveWholesaleFile = async (file: { data: string; name: string; type: string }) => {
+  const res = await fetch(`${FIREBASE_URL}/wholesale_files.json`, {
+    method: 'POST',
+    body: JSON.stringify({ ...file, at: new Date().toISOString() }),
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) throw new Error('Tải ảnh lên không thành công');
+  return (await res.json()).name as string;
+};
+export const fetchWholesaleFile = async (id: string): Promise<{ data: string; name: string; type: string } | null> => {
+  const res = await fetch(`${FIREBASE_URL}/wholesale_files/${id}.json`);
+  if (!res.ok) return null;
+  return res.json();
+};
+export const deleteWholesaleFiles = async (ids: string[]) => {
+  const part: Record<string, null> = {};
+  ids.filter(Boolean).forEach(id => (part[id] = null));
+  if (!Object.keys(part).length) return;
+  await fetch(`${FIREBASE_URL}/wholesale_files.json`, {
+    method: 'PATCH',
+    body: JSON.stringify(part),
+    headers: { 'Content-Type': 'application/json' },
+  });
+};

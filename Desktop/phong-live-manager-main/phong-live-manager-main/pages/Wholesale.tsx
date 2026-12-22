@@ -3,6 +3,7 @@ import {
   createWholesale,
   createWholesaleBulk,
   deleteWholesaleBulk,
+  deleteWholesaleFiles,
   fetchPersonnel,
   fetchProducts,
   fetchWholesale,
@@ -14,6 +15,7 @@ import { formatCurrency } from '../utils/formatUtils';
 import { pick, useLang } from '../utils/i18n';
 import { getCurrentUserName } from '../utils/permissionUtils';
 import { downloadWholesaleTemplate, parseWholesaleFile, plainText } from '../utils/wholesaleImport';
+import { DocThumbs, DocUploader } from '../components/WholesaleDocs';
 
 /* Báo cáo sỉ (批发报告): wholesale orders, one row per product line, same columns as the team's sheet. */
 
@@ -90,6 +92,7 @@ export const Wholesale: React.FC = () => {
   const [form, setForm] = useState<WholesaleOrder | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [newFiles, setNewFiles] = useState<string[]>([]); // uploaded while the form is open (removed again if it is cancelled)
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [msg, setMsg] = useState('');
   const [imp, setImp] = useState<{ file: string; rows: WholesaleOrder[]; skipped: number[]; dup: number } | null>(null);
@@ -159,7 +162,14 @@ export const Wholesale: React.FC = () => {
   const openNew = () => {
     setForm(emptyRow(me));
     setEditingId(null);
+    setNewFiles([]);
   };
+  const closeForm = () => {
+    if (newFiles.length) deleteWholesaleFiles(newFiles).catch(() => {});
+    setNewFiles([]);
+    setForm(null);
+  };
+  const docIds = (r: WholesaleOrder) => [...(r.orderImgs || []), ...(r.vatImgs || []), ...(r.invoiceImgs || [])];
   const set = (patch: Partial<WholesaleOrder>) => setForm(f => (f ? recalc({ ...f, ...patch }) : f));
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -168,8 +178,18 @@ export const Wholesale: React.FC = () => {
     try {
       const p = products.find(x => x.id === form.productId);
       const data = { ...form, unitCost: p ? num(p.costPrice) : form.unitCost };
-      if (editingId) await updateWholesale(editingId, data);
-      else await createWholesale(data);
+      if (editingId) {
+        // Pictures removed while editing are deleted from storage too.
+        const before = docIds(rows.find(r => r.id === editingId) || ({} as WholesaleOrder));
+        const after = new Set(docIds(data));
+        const gone = before.filter(id => !after.has(id));
+        await updateWholesale(editingId, data);
+        if (gone.length) deleteWholesaleFiles(gone).catch(() => {});
+      } else await createWholesale(data);
+      const kept = new Set(docIds(data));
+      const unused = newFiles.filter(id => !kept.has(id));
+      if (unused.length) deleteWholesaleFiles(unused).catch(() => {});
+      setNewFiles([]);
       setForm(null);
       await load();
     } catch (err: any) {
@@ -184,6 +204,7 @@ export const Wholesale: React.FC = () => {
     if (!confirm(T(`Xóa vĩnh viễn ${ids.length} dòng? App sẽ tải về 1 file Excel sao lưu trước khi xóa.`, `确定永久删除 ${ids.length} 行？删除前会先下载 Excel 备份。`))) return;
     exportRows(list, `sao-luu-bao-cao-si-${ids.length}-dong.xlsx`);
     await deleteWholesaleBulk(ids);
+    deleteWholesaleFiles(list.flatMap(docIds)).catch(() => {});
     setSelected(new Set());
     setMsg(T(`Đã xóa ${ids.length} dòng. File sao lưu đã tải về máy.`, `已删除 ${ids.length} 行，备份已下载。`));
     await load();
@@ -209,9 +230,9 @@ export const Wholesale: React.FC = () => {
         '付款状态 TRẠNG THÁI THANH TOÁN': PAY_ST.find(x => x.key === r.payStatus)?.vi || '',
         '押金额 SỐ TIỀN CỌC': num(r.deposit),
         '剩余欠款 KHOẢN CẦN THANH TOÁN': num(r.remaining),
-        '订单 ĐƠN ĐẶT HÀNG': r.orderLink || '',
-        vat: r.vatLink || '',
-        '发票': r.invoiceLink || '',
+        '订单 ĐƠN ĐẶT HÀNG': r.orderImgs?.length ? `${r.orderImgs.length} ảnh` : r.orderLink || '',
+        vat: r.vatImgs?.length ? `${r.vatImgs.length} ảnh` : r.vatLink || '',
+        '发票': r.invoiceImgs?.length ? `${r.invoiceImgs.length} ảnh` : r.invoiceLink || '',
         '备注 GHI CHÚ': r.notes || '',
       })),
       file
@@ -468,7 +489,8 @@ export const Wholesale: React.FC = () => {
                           {num(r.remaining) > 0 ? num(r.remaining).toLocaleString('vi-VN') : '0'}
                           {num(r.deposit) > 0 && <p className="text-[11px] text-slate-500">{T('Cọc', '定金')} {num(r.deposit).toLocaleString('vi-VN')}</p>}
                         </td>
-                        <td className="py-3 px-3 whitespace-nowrap text-xs">
+                        <td className="py-3 px-3 text-xs">
+                          {docIds(r).length > 0 && <DocThumbs ids={docIds(r)} />}
                           {[
                             [r.orderLink, T('Đơn', '订单')],
                             [r.vatLink, 'VAT'],
@@ -487,6 +509,7 @@ export const Wholesale: React.FC = () => {
                               const { id, createdAt, updatedAt, ...rest } = r;
                               setForm({ ...emptyRow(r.owner), ...rest });
                               setEditingId(id || null);
+                              setNewFiles([]);
                             }}
                             className="text-[#1d6ae5] hover:underline mr-3"
                           >
@@ -541,8 +564,8 @@ export const Wholesale: React.FC = () => {
             )}
             <p className="text-xs text-slate-500">
               {T(
-                'Ngày hoặc khách hàng để trống thì lấy theo dòng phía trên. Ảnh chứng từ dán trong ô Excel không đọc được; sau khi nhập có thể dán link ảnh ở nút Sửa.',
-                '日期或客户为空时取上一行。Excel单元格中的图片无法读取，导入后可在“编辑”中填写图片链接。'
+                'Ngày hoặc khách hàng để trống thì lấy theo dòng phía trên. Ảnh dán trong ô Excel không đọc được; sau khi nhập, bấm Sửa ở từng đơn để tải hoặc dán ảnh chứng từ.',
+                '日期或客户为空时取上一行。Excel单元格中的图片无法读取，导入后请在“编辑”中上传或粘贴单据图片。'
               )}
               {imp.skipped.length > 0 && ` ${T('Bỏ qua dòng', '跳过行')}: ${imp.skipped.join(', ')}.`}
             </p>
@@ -558,7 +581,7 @@ export const Wholesale: React.FC = () => {
 
       {/* Form */}
       {form && (
-        <div className="fixed inset-0 z-[60] bg-black/40 flex items-start justify-center overflow-y-auto p-3 md:p-8" onClick={() => setForm(null)}>
+        <div className="fixed inset-0 z-[60] bg-black/40 flex items-start justify-center overflow-y-auto p-3 md:p-8" onClick={closeForm}>
           <form onSubmit={save} className="bg-white rounded-xl shadow-xl w-full max-w-3xl my-4 p-6 space-y-5" onClick={e => e.stopPropagation()}>
             <h3 className="text-lg font-semibold text-slate-900">{editingId ? T('Sửa đơn sỉ', '编辑批发订单') : T('Thêm đơn sỉ', '新增批发订单')}</h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -687,15 +710,18 @@ export const Wholesale: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border-t border-slate-100 pt-4">
               {(
                 [
-                  ['orderLink', T('Link đơn đặt hàng', '订单链接')],
-                  ['vatLink', T('Link VAT', 'VAT链接')],
-                  ['invoiceLink', T('Link hóa đơn (发票)', '发票链接')],
+                  ['orderImgs', T('Ảnh đơn đặt hàng (订单)', '订单图片')],
+                  ['vatImgs', T('Ảnh VAT', 'VAT 图片')],
+                  ['invoiceImgs', T('Ảnh hóa đơn (发票)', '发票图片')],
                 ] as const
               ).map(([k, label]) => (
-                <label key={k} className="block">
-                  <span className="text-xs text-slate-500">{label}</span>
-                  <input value={(form as any)[k] || ''} onChange={e => set({ [k]: e.target.value } as any)} placeholder="https://" className={inputCls} />
-                </label>
+                <DocUploader
+                  key={k}
+                  label={label}
+                  ids={(form as any)[k] || []}
+                  onChange={ids => setForm(f => (f ? { ...f, [k]: ids } : f))}
+                  onAdded={id => setNewFiles(x => [...x, id])}
+                />
               ))}
               <label className="block md:col-span-3">
                 <span className="text-xs text-slate-500">{T('Ghi chú', '备注')}</span>
@@ -704,7 +730,7 @@ export const Wholesale: React.FC = () => {
             </div>
 
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setForm(null)} className="border border-slate-300 rounded-md px-4 py-2 text-sm">
+              <button type="button" onClick={closeForm} className="border border-slate-300 rounded-md px-4 py-2 text-sm">
                 {T('Hủy', '取消')}
               </button>
               <button type="submit" disabled={saving} className="rounded-md px-5 py-2 text-sm bg-[#1d6ae5] text-white disabled:bg-slate-300">

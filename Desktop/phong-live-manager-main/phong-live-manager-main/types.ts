@@ -276,6 +276,9 @@ export interface WholesaleOrder {
   orderLink?: string; // ĐƠN ĐẶT HÀNG (link ảnh/file)
   vatLink?: string; // VAT (link)
   invoiceLink?: string; // 发票 (link)
+  orderImgs?: string[]; // ảnh/file đơn đặt hàng (id trong wholesale_files)
+  vatImgs?: string[]; // ảnh/file VAT
+  invoiceImgs?: string[]; // ảnh/file hóa đơn 发票
   notes?: string;
   importedFrom?: string;
   createdAt?: string;
