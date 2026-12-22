@@ -668,6 +668,22 @@ export const deleteKolCollabsBulk = async (ids: string[]) => {
   return list.length;
 };
 
+/** Sets the report date of many rows at once (only that field changes). */
+export const setKolReportDates = async (ids: string[], date: string) => {
+  const list = ids.filter(Boolean);
+  for (let i = 0; i < list.length; i += 500) {
+    const part: Record<string, string> = {};
+    list.slice(i, i + 500).forEach(id => (part[`${id}/reportDate`] = date));
+    const res = await fetch(`${FIREBASE_URL}/kol_collabs.json`, {
+      method: 'PATCH',
+      body: JSON.stringify(part),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!res.ok) throw new Error('Cập nhật ngày không thành công');
+  }
+  return list.length;
+};
+
 export const deleteKolCollab = async (id: string) => {
   const response = await fetch(`${FIREBASE_URL}/kol_collabs/${id}.json`, { method: 'DELETE' });
   if (!response.ok) throw new Error('Không xóa được');
