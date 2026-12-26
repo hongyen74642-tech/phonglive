@@ -61,6 +61,7 @@ export interface StaffRow {
   products: Set<string>;
   matchedByProduct: number; // revenue matched on product
   matchedByName: number; // revenue matched by comparing product names (no SKU link)
+  byKoc: Record<string, { creator: string; net: number; orders: number }>; // revenue per creator handle
 }
 export interface UnclearRow {
   creator: string;
@@ -81,6 +82,7 @@ export interface Attribution {
   noBdNet: number;
   unmappedSkuNet: number; // revenue whose SKU is not linked to a catalog product yet
   hasDetail: boolean; // the month's totals include per-creator detail
+  sources: { orderStores: string[]; affiliateStores: string[] }; // which uploaded files were used
 }
 
 export const attributeKoc = (
@@ -91,9 +93,21 @@ export const attributeKoc = (
   products: Product[],
   skuMap: Record<string, string>,
   shopAccounts: Record<string, string[]>,
-  skuTitles: Record<string, string> = {}
+  skuTitles: Record<string, string> = {},
+  affiliate: Record<string, Record<string, any>> = {} // affiliate files of the month, for stores without an order file
 ): Attribution => {
-  const out: Attribution = { totalNet: 0, own: 0, staff: {}, unclear: [], unclearNet: 0, noBd: {}, noBdNet: 0, unmappedSkuNet: 0, hasDetail: false };
+  const out: Attribution = {
+    totalNet: 0,
+    own: 0,
+    staff: {},
+    unclear: [],
+    unclearNet: 0,
+    noBd: {},
+    noBdNet: 0,
+    unmappedSkuNet: 0,
+    hasDetail: false,
+    sources: { orderStores: [], affiliateStores: [] },
+  };
 
   // BD entries by creator, oldest first (the first person to enter a KOC + product keeps it)
   const byCreator = new Map<string, { staff: string; storeId: string; pid?: string; at: string; words: Set<string> }[]>();
@@ -110,10 +124,28 @@ export const attributeKoc = (
   Object.entries(shopAccounts || {}).forEach(([sid, list]) => (list || []).forEach(h => own.add(`${sid}|${handleOf(h)}`)));
 
   const unclear = new Map<string, UnclearRow>();
+  // Per store: the order file (creator + SKU per order) when uploaded; otherwise the affiliate file
+  // (creator totals, no SKU: split by creator only).
+  const detail: Record<string, [string, string, number, number, number][]> = {};
   Object.entries(summaries).forEach(([sid, s]) => {
-    if (!s || (storeIds && !storeIds.includes(sid))) return;
-    if (s.cs) out.hasDetail = true;
-    (s.cs || []).forEach(([cr, sku, gross, net, orders]) => {
+    if (!s?.cs || (storeIds && !storeIds.includes(sid))) return;
+    detail[sid] = s.cs.map(([cr, sku, g, n, o]) => [cr, sku, g, n, o]);
+    out.sources.orderStores.push(sid);
+  });
+  Object.entries(affiliate || {}).forEach(([sid, recs]) => {
+    if (detail[sid] || (storeIds && !storeIds.includes(sid))) return;
+    const all = Object.values(recs || {});
+    if (!all.length) return;
+    const useCreators = all.some((v: any) => v.kind === 'creator');
+    detail[sid] = all
+      .filter((v: any) => (useCreators ? v.kind === 'creator' : v.kind !== 'creator'))
+      .map((v: any) => [v.cr || '', v.kind === 'creator' ? '' : v.pid || '', Number(v.gmv) || 0, (Number(v.gmv) || 0) - (Number(v.ref) || 0), Number(v.ord) || 0]);
+    out.sources.affiliateStores.push(sid);
+  });
+  Object.entries(detail).forEach(([sid, rows]) => {
+    out.hasDetail = true;
+    rows.forEach(([cr, sku, gross, net, orders]) => {
+      if (!cr) return;
       const h = handleOf(cr);
       out.totalNet += net;
       if (own.has(`${sid}|${h}`)) {
@@ -158,7 +190,10 @@ export const attributeKoc = (
         out.unclearNet += net;
         return;
       }
-      const r = (out.staff[who] ||= { staff: who, net: 0, gross: 0, orders: 0, kocs: new Set(), products: new Set(), matchedByProduct: 0, matchedByName: 0 });
+      const r = (out.staff[who] ||= { staff: who, net: 0, gross: 0, orders: 0, kocs: new Set(), products: new Set(), matchedByProduct: 0, matchedByName: 0, byKoc: {} });
+      const bk = (r.byKoc[h] ||= { creator: cr, net: 0, orders: 0 });
+      bk.net += net;
+      bk.orders += orders;
       r.net += net;
       r.gross += gross;
       r.orders += orders;

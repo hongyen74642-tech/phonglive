@@ -15,7 +15,7 @@ import { formatCurrency } from '../utils/formatUtils';
 import { pick, useLang } from '../utils/i18n';
 import { attributeKoc, handleOf } from '../utils/kocAttribution';
 import { useMonthStoreData } from '../utils/monthData';
-import { computeDuplicates } from './BDKol';
+import { computeDuplicates, reportDay } from './BDKol';
 
 /*
  * Đối soát doanh thu KOC: splits the KOC revenue in the store order files by BD staff,
@@ -59,7 +59,8 @@ export const KocRevenue: React.FC = () => {
   const [draftMap, setDraftMap] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [newAcc, setNewAcc] = useState<Record<string, string>>({});
-  const { summaries, uploads, busy } = useMonthStoreData(month, true);
+  const { summaries, affiliate, uploads, busy } = useMonthStoreData(month, true);
+  const [openStaff, setOpenStaff] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -107,8 +108,8 @@ export const KocRevenue: React.FC = () => {
   }, [kols]);
 
   const att = useMemo(
-    () => attributeKoc(summaries, storeFilter === 'all' ? null : [storeFilter], kols, red, products, skuMap, accounts, skuTitles),
-    [summaries, storeFilter, kols, red, products, skuMap, accounts, skuTitles]
+    () => attributeKoc(summaries, storeFilter === 'all' ? null : [storeFilter], kols, red, products, skuMap, accounts, skuTitles, affiliate),
+    [summaries, storeFilter, kols, red, products, skuMap, accounts, skuTitles, affiliate]
   );
 
   // SKUs sold through creators this month, with revenue (for linking to the catalog)
@@ -178,6 +179,50 @@ export const KocRevenue: React.FC = () => {
     const clean = [...new Set(list.map(handleOf).filter(Boolean))];
     setAccounts(a => ({ ...a, [sid]: clean }));
     await saveShopAccounts(sid, clean).catch(() => alert(T('Lưu không thành công', '保存失败')));
+  };
+
+  /* What staff reported themselves in Team BD (non-red rows, report date in this month) */
+  const reported = useMemo(() => {
+    const m: Record<string, { gmv: number; orders: number; rows: number; byKoc: Record<string, { creator: string; gmv: number; orders: number; products: Set<string> }> }> = {};
+    kols.forEach(k => {
+      if (!k.id || red.has(k.id) || reportDay(k).slice(0, 7) !== month) return;
+      if (storeFilter !== 'all' && k.storeId !== storeFilter) return;
+      const r = (m[k.staffName || '—'] ||= { gmv: 0, orders: 0, rows: 0, byKoc: {} });
+      r.gmv += Number(k.gmv) || 0;
+      r.orders += Number(k.orders) || 0;
+      r.rows += 1;
+      const h = handleOf(k.creatorId);
+      const b = (r.byKoc[h] ||= { creator: k.creatorId, gmv: 0, orders: 0, products: new Set() });
+      b.gmv += Number(k.gmv) || 0;
+      b.orders += Number(k.orders) || 0;
+      if (k.productName) b.products.add(k.productName);
+    });
+    return m;
+  }, [kols, red, month, storeFilter]);
+  const recon = useMemo(() => {
+    const names = new Set([...Object.keys(reported), ...Object.keys(att.staff)]);
+    return [...names]
+      .map(n => {
+        const rep = reported[n]?.gmv || 0;
+        const file = att.staff[n]?.net || 0;
+        return { staff: n, rep, repOrders: reported[n]?.orders || 0, rows: reported[n]?.rows || 0, file, fileOrders: att.staff[n]?.orders || 0, diff: rep - file };
+      })
+      .sort((a, b) => b.file - a.file || b.rep - a.rep);
+  }, [reported, att]);
+  const flag = (rep: number, file: number) => {
+    if (!rep && !file) return { t: '—', c: 'text-slate-400' };
+    if (!rep) return { t: T('NV chưa báo doanh thu', '员工未报销售额'), c: 'text-amber-700' };
+    if (!file) return { t: T('File không có đơn', '文件中无订单'), c: 'text-rose-700' };
+    const d = (rep - file) / file;
+    if (Math.abs(d) <= 0.1) return { t: T('Khớp', '一致'), c: 'text-emerald-700' };
+    return d > 0 ? { t: T(`NV báo cao hơn ${(d * 100).toFixed(0)}%`, `员工多报 ${(d * 100).toFixed(0)}%`), c: 'text-rose-700' } : { t: T(`NV báo thấp hơn ${(-d * 100).toFixed(0)}%`, `员工少报 ${(-d * 100).toFixed(0)}%`), c: 'text-amber-700' };
+  };
+  const kocDetail = (staff: string) => {
+    const a = att.staff[staff]?.byKoc || {};
+    const r = reported[staff]?.byKoc || {};
+    return [...new Set([...Object.keys(a), ...Object.keys(r)])]
+      .map(h => ({ h, creator: a[h]?.creator || r[h]?.creator || h, rep: r[h]?.gmv || 0, file: a[h]?.net || 0, orders: a[h]?.orders || 0, products: [...(r[h]?.products || [])] }))
+      .sort((x, y) => y.file - x.file || y.rep - x.rep);
   };
 
   const storeName = (id: string) => stores.find(s => s.id === id)?.name || id;
@@ -314,6 +359,104 @@ export const KocRevenue: React.FC = () => {
                 <p className={`text-[11px] mt-0.5 ${t.big ? 'text-white/80' : 'text-slate-400'}`}>{t.sub}</p>
               </div>
             ))}
+          </div>
+
+          {/* Data used */}
+          <p className="text-xs text-slate-500">
+            {T(
+              `Dữ liệu đang dùng: file đơn hàng ${att.sources.orderStores.length} cửa hàng (${att.sources.orderStores.map(storeName).join(', ') || '—'})` +
+                (att.sources.affiliateStores.length ? `, file affiliate ${att.sources.affiliateStores.length} cửa hàng chưa có file đơn hàng (${att.sources.affiliateStores.map(storeName).join(', ')})` : '') +
+                `; báo cáo KOC Team BD tháng này: ${Object.values(reported).reduce((a, r) => a + r.rows, 0)} dòng.`,
+              `使用数据：${att.sources.orderStores.length} 个店铺的订单文件` +
+                (att.sources.affiliateStores.length ? `，${att.sources.affiliateStores.length} 个无订单文件店铺的达人文件` : '') +
+                `；本月BD达人报告 ${Object.values(reported).reduce((a, r) => a + r.rows, 0)} 行。`
+            )}
+          </p>
+
+          {/* Reconciliation: what staff reported vs the store files */}
+          <div className={card}>
+            <h3 className="text-[15px] font-semibold text-slate-900 mb-1">{T('Đối chiếu: nhân viên báo cáo và file cửa hàng', '对照：员工报告与店铺文件')}</h3>
+            <p className="text-xs text-slate-500 mb-3">
+              {T(
+                'Cột "Nhân viên báo cáo" là doanh thu các bạn tự nhập ở Team BD (ngày báo cáo trong tháng). Cột "Theo file" là doanh thu thực từ file đơn hàng / affiliate chia cho bạn đó. Lệch trong ±10% tính là khớp. Bấm vào tên để xem từng KOC.',
+                '“员工报告”为BD团队中自行填写的销售额（报告日期在本月）。“按文件”为订单/达人文件中分配给该员工的实际销售额。±10%以内视为一致。点击姓名查看每位达人。'
+              )}
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm tabular-nums">
+                <thead>
+                  <tr className="text-left text-[11px] uppercase tracking-[0.06em] text-slate-500 border-b border-slate-200">
+                    <th className="py-2 pr-3">{T('Nhân viên', '员工')}</th>
+                    <th className="py-2 px-3 text-right">{T('Nhân viên báo cáo', '员工报告')}</th>
+                    <th className="py-2 px-3 text-right">{T('Theo file', '按文件')}</th>
+                    <th className="py-2 px-3 text-right">{T('Chênh lệch', '差额')}</th>
+                    <th className="py-2 pl-3">{T('Kết quả', '结果')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recon.map(r => {
+                    const f = flag(r.rep, r.file);
+                    return (
+                      <React.Fragment key={r.staff}>
+                        <tr onClick={() => setOpenStaff(o => (o === r.staff ? null : r.staff))} className="border-b border-slate-100 cursor-pointer hover:bg-slate-50">
+                          <td className="py-2.5 pr-3 font-medium text-slate-900">
+                            <span className="text-slate-400 mr-1">{openStaff === r.staff ? '▾' : '▸'}</span>
+                            {r.staff}
+                            <span className="text-[11px] text-slate-400 ml-2">{r.rows} {T('dòng báo cáo', '行报告')}</span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            {formatCurrency(r.rep)}
+                            <p className="text-[11px] text-slate-400">{r.repOrders.toLocaleString('vi-VN')} {T('đơn', '单')}</p>
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap font-semibold">
+                            {formatCurrency(r.file)}
+                            <p className="text-[11px] text-slate-400 font-normal">{r.fileOrders.toLocaleString('vi-VN')} {T('đơn', '单')}</p>
+                          </td>
+                          <td className={`py-2.5 px-3 text-right whitespace-nowrap ${r.diff > 0 ? 'text-rose-700' : r.diff < 0 ? 'text-amber-700' : ''}`}>
+                            {r.diff > 0 ? '+' : ''}
+                            {formatCurrency(r.diff)}
+                          </td>
+                          <td className={`py-2.5 pl-3 text-sm font-medium ${f.c}`}>{f.t}</td>
+                        </tr>
+                        {openStaff === r.staff && (
+                          <tr>
+                            <td colSpan={5} className="bg-slate-50 px-3 py-2">
+                              <table className="w-full text-xs tabular-nums">
+                                <thead>
+                                  <tr className="text-left text-slate-500">
+                                    <th className="py-1 pr-2">KOC</th>
+                                    <th className="py-1 px-2">{T('Sản phẩm nhân viên nhập', '员工录入的商品')}</th>
+                                    <th className="py-1 px-2 text-right">{T('NV báo cáo', '员工报告')}</th>
+                                    <th className="py-1 px-2 text-right">{T('Theo file', '按文件')}</th>
+                                    <th className="py-1 pl-2">{T('Kết quả', '结果')}</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {kocDetail(r.staff)
+                                    .slice(0, 100)
+                                    .map(k => {
+                                      const kf = flag(k.rep, k.file);
+                                      return (
+                                        <tr key={k.h} className="border-t border-slate-200">
+                                          <td className="py-1.5 pr-2 font-medium">@{k.creator}</td>
+                                          <td className="py-1.5 px-2 text-slate-600">{k.products.join(', ') || '—'}</td>
+                                          <td className="py-1.5 px-2 text-right">{k.rep ? formatCurrency(k.rep) : '—'}</td>
+                                          <td className="py-1.5 px-2 text-right">{k.file ? formatCurrency(k.file) : '—'}</td>
+                                          <td className={`py-1.5 pl-2 ${kf.c}`}>{kf.t}</td>
+                                        </tr>
+                                      );
+                                    })}
+                                </tbody>
+                              </table>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           {/* By staff */}
