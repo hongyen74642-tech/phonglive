@@ -315,8 +315,11 @@ export const ProfitLoss: React.FC = () => {
       data.at = new Date().toISOString();
       data.by = localStorage.getItem('currentUser') || '';
       await saveSettlement(month, stDlg.storeId, data as any);
-      setSettlements(x => ({ ...x, [stDlg.storeId]: data }));
-      setStDlg(null);
+      const next = { ...settlements, [stDlg.storeId]: data };
+      setSettlements(next);
+      const nextStore = stores.find(st => !next[st.id]);
+      if (nextStore && confirm(T(`Đã lưu ${storeName(stDlg.storeId)}. Nhập tiếp ${nextStore.name}?`, `已保存 ${storeName(stDlg.storeId)}。继续录入 ${nextStore.name}？`))) setStDlg({ storeId: nextStore.id, data: {}, paste: '' });
+      else setStDlg(null);
     } catch (e: any) {
       alert(e?.message || 'Lỗi');
     } finally {
@@ -597,9 +600,22 @@ export const ProfitLoss: React.FC = () => {
                 {T('Nhập quyết toán', '录入结算')}
               </button>
             </div>
-            {Object.keys(settlements).length === 0 ? (
-              <p className="text-sm text-slate-500">{T('Chưa nhập quyết toán tháng này.', '本月尚未录入结算。')}</p>
-            ) : (
+            {(() => {
+              const missing = stores.filter(st => !settlements[st.id]);
+              return missing.length > 0 ? (
+                <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-slate-500">
+                    {T(`Đã nhập ${Object.keys(settlements).length}/${stores.length} cửa hàng · Chưa nhập:`, `已录入 ${Object.keys(settlements).length}/${stores.length} 个店铺 · 未录入：`)}
+                  </span>
+                  {missing.map(st => (
+                    <button key={st.id} onClick={() => setStDlg({ storeId: st.id, data: {}, paste: '' })} className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs text-amber-800 hover:bg-amber-100">
+                      + {st.name}
+                    </button>
+                  ))}
+                </div>
+              ) : null;
+            })()}
+            {Object.keys(settlements).length === 0 ? null : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -640,6 +656,26 @@ export const ProfitLoss: React.FC = () => {
                       );
                     })}
                   </tbody>
+                  {Object.keys(settlements).length > 1 &&
+                    (() => {
+                      const all = Object.values(settlements).map(st => settlementTotals(st));
+                      const t = (k: 'revenue' | 'fee' | 'ship' | 'aff' | 'adj' | 'total' | 'costs') => all.reduce((a, x) => a + x[k], 0);
+                      return (
+                        <tfoot>
+                          <tr className="font-semibold text-slate-900">
+                            <td className="py-2 px-2">{T(`Tổng ${all.length} cửa hàng`, `${all.length} 个店铺合计`)}</td>
+                            <td className="py-2 px-2 text-right tabular-nums">{formatCurrency(t('revenue'))}</td>
+                            <td className="py-2 px-2 text-right tabular-nums">{formatCurrency(t('fee'))}</td>
+                            <td className="py-2 px-2 text-right tabular-nums">{formatCurrency(t('ship'))}</td>
+                            <td className="py-2 px-2 text-right tabular-nums">{formatCurrency(t('aff'))}</td>
+                            <td className="py-2 px-2 text-right tabular-nums">{formatCurrency(t('adj'))}</td>
+                            <td className="py-2 px-2 text-right tabular-nums">{formatCurrency(t('total'))}</td>
+                            <td className="py-2 px-2 text-right tabular-nums">{t('revenue') ? `${((t('costs') / t('revenue')) * 100).toFixed(1)}%` : '–'}</td>
+                            <td />
+                          </tr>
+                        </tfoot>
+                      );
+                    })()}
                 </table>
               </div>
             )}
