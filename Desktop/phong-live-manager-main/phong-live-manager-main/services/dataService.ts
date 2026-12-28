@@ -781,6 +781,19 @@ export const deleteAdCosts = async (month: string, storeId: string) => {
   await fetch(`${FIREBASE_URL}/ad_costs/${month}/${storeId}.json`, { method: 'DELETE' });
 };
 
+/* ---------------- Chi phí cố định hàng tháng (fixed_costs/{month}) ----------------
+ * items/{id} = {name, amount}, feePct = phí sàn (% doanh thu thực từ file đơn hàng) */
+export const fetchFixedCosts = async (month: string): Promise<{ items?: Record<string, { name: string; amount: number }>; feePct?: number }> =>
+  getJson(`fixed_costs/${month}`);
+export const saveFixedCosts = async (month: string, data: { items: Record<string, { name: string; amount: number }>; feePct: number }) => {
+  const res = await fetch(`${FIREBASE_URL}/fixed_costs/${month}.json`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) throw new Error('Không lưu được chi phí cố định');
+};
+
 export const logShopUpload = async (entry: Record<string, unknown>) => {
   await fetch(`${FIREBASE_URL}/shop_uploads.json`, {
     method: 'POST',
